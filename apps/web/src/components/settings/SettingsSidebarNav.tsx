@@ -1,5 +1,19 @@
 import type { ComponentType } from "react";
-import { ArchiveIcon, ArrowLeftIcon, Settings2Icon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  BotIcon,
+  BrainIcon,
+  CommandIcon,
+  FileTextIcon,
+  Grid3X3Icon,
+  KeyIcon,
+  PenLineIcon,
+  PlugIcon,
+  Settings2Icon,
+  ZapIcon,
+  PackageIcon,
+} from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 
 import {
@@ -12,7 +26,19 @@ import {
   SidebarSeparator,
 } from "../ui/sidebar";
 
-export type SettingsSectionPath = "/settings/general" | "/settings/archived";
+export type SettingsSectionPath =
+  | "/settings/general"
+  | "/settings/archived"
+  | "/settings/sdks"
+  | "/settings/providers"
+  | "/settings/agents"
+  | "/settings/commands"
+  | "/settings/skills"
+  | "/settings/mcp-servers"
+  | "/settings/memory"
+  | "/settings/output-style"
+  | "/settings/plugins"
+  | "/settings/hooks";
 
 export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   label: string;
@@ -20,6 +46,16 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   icon: ComponentType<{ className?: string }>;
 }> = [
   { label: "General", to: "/settings/general", icon: Settings2Icon },
+  { label: "SDKs", to: "/settings/sdks", icon: PackageIcon },
+  { label: "Providers", to: "/settings/providers", icon: KeyIcon },
+  { label: "Agents", to: "/settings/agents", icon: BotIcon },
+  { label: "Commands", to: "/settings/commands", icon: CommandIcon },
+  { label: "Skills", to: "/settings/skills", icon: FileTextIcon },
+  { label: "MCP Servers", to: "/settings/mcp-servers", icon: Grid3X3Icon },
+  { label: "Memory", to: "/settings/memory", icon: BrainIcon },
+  { label: "Output Style", to: "/settings/output-style", icon: PenLineIcon },
+  { label: "Plugins", to: "/settings/plugins", icon: PlugIcon },
+  { label: "Hooks", to: "/settings/hooks", icon: ZapIcon },
   { label: "Archive", to: "/settings/archived", icon: ArchiveIcon },
 ];
 

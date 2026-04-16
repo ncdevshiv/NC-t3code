@@ -69,6 +69,12 @@ import {
   ServerUpsertKeybindingResult,
 } from "./server";
 import { ServerSettings, ServerSettingsError, ServerSettingsPatch } from "./settings";
+import { SdkDetectionResultsSchema, SdkInstallResultSchema, SdkUninstallResultSchema } from "./sdk";
+import {
+  ProviderConfigError,
+  ProviderHealthStatusListSchema,
+  ProviderListSchema,
+} from "./providerConfig";
 
 export const WS_METHODS = {
   // Project registry methods
@@ -114,6 +120,21 @@ export const WS_METHODS = {
   subscribeTerminalEvents: "subscribeTerminalEvents",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
+
+  // SDK methods
+  sdkDetectAll: "sdk.detectAll",
+  sdkInstall: "sdk.install",
+  sdkUninstall: "sdk.uninstall",
+  sdkInstallStart: "sdk.install.start",
+  sdkInstallCancel: "sdk.install.cancel",
+  sdkInstallResult: "sdk.install.result",
+  subscribeSdkInstallEvents: "sdk.install.subscribe",
+
+  // Provider methods
+  providerList: "provider.list",
+  providerSetApiKey: "provider.setApiKey",
+  providerRemove: "provider.remove",
+  providerHealthCheck: "provider.healthCheck",
 } as const;
 
 export const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -143,6 +164,93 @@ export const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSetting
   payload: Schema.Struct({ patch: ServerSettingsPatch }),
   success: ServerSettings,
   error: ServerSettingsError,
+});
+
+export const WsSdkDetectAllRpc = Rpc.make(WS_METHODS.sdkDetectAll, {
+  payload: Schema.Struct({}),
+  success: SdkDetectionResultsSchema,
+});
+
+export const WsSdkInstallRpc = Rpc.make(WS_METHODS.sdkInstall, {
+  payload: Schema.Struct({ sdkId: Schema.String, version: Schema.NullOr(Schema.String) }),
+  success: SdkInstallResultSchema,
+});
+
+export const WsSdkUninstallRpc = Rpc.make(WS_METHODS.sdkUninstall, {
+  payload: Schema.Struct({ sdkId: Schema.String }),
+  success: SdkUninstallResultSchema,
+});
+
+export const WsSdkInstallStartRpc = Rpc.make(WS_METHODS.sdkInstallStart, {
+  payload: Schema.Struct({ sdkId: Schema.String, version: Schema.NullOr(Schema.String) }),
+  success: Schema.String,
+});
+
+export const WsSdkInstallCancelRpc = Rpc.make(WS_METHODS.sdkInstallCancel, {
+  payload: Schema.Struct({ installId: Schema.String }),
+  success: Schema.Boolean,
+});
+
+export const WsSdkInstallResultRpc = Rpc.make(WS_METHODS.sdkInstallResult, {
+  payload: Schema.Struct({ installId: Schema.String }),
+  success: Schema.Struct({
+    installId: Schema.String,
+    sdkId: Schema.String,
+    version: Schema.NullOr(Schema.String),
+    status: Schema.String,
+    progress: Schema.Number,
+    output: Schema.String,
+    installedPath: Schema.NullOr(Schema.String),
+    error: Schema.NullOr(Schema.String),
+    startedAt: Schema.String,
+    completedAt: Schema.NullOr(Schema.String),
+  }),
+});
+
+export const WsSubscribeSdkInstallEventsRpc = Rpc.make(WS_METHODS.subscribeSdkInstallEvents, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({
+    installId: Schema.String,
+    sdkId: Schema.String,
+    version: Schema.NullOr(Schema.String),
+    status: Schema.String,
+    progress: Schema.Number,
+    output: Schema.String,
+    installedPath: Schema.NullOr(Schema.String),
+    error: Schema.NullOr(Schema.String),
+    startedAt: Schema.String,
+    completedAt: Schema.NullOr(Schema.String),
+  }),
+  stream: true,
+});
+
+export const WsProviderListRpc = Rpc.make(WS_METHODS.providerList, {
+  payload: Schema.Struct({}),
+  success: ProviderListSchema,
+  error: ProviderConfigError,
+});
+
+export const WsProviderSetApiKeyRpc = Rpc.make(WS_METHODS.providerSetApiKey, {
+  payload: Schema.Struct({
+    providerId: Schema.String,
+    apiKey: Schema.String,
+  }),
+  success: Schema.Boolean,
+  error: ProviderConfigError,
+});
+
+export const WsProviderRemoveRpc = Rpc.make(WS_METHODS.providerRemove, {
+  payload: Schema.Struct({
+    providerId: Schema.String,
+  }),
+  success: Schema.Boolean,
+  error: ProviderConfigError,
+});
+
+export const WsProviderHealthCheckRpc = Rpc.make(WS_METHODS.providerHealthCheck, {
+  payload: Schema.Struct({}),
+  success: ProviderHealthStatusListSchema,
+  error: ProviderConfigError,
 });
 
 export const WsProjectsSearchEntriesRpc = Rpc.make(WS_METHODS.projectsSearchEntries, {
@@ -327,6 +435,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpsertKeybindingRpc,
   WsServerGetSettingsRpc,
   WsServerUpdateSettingsRpc,
+  WsSdkDetectAllRpc,
+  WsSdkInstallRpc,
+  WsSdkUninstallRpc,
+  WsSdkInstallStartRpc,
+  WsSdkInstallCancelRpc,
+  WsSdkInstallResultRpc,
+  WsSubscribeSdkInstallEventsRpc,
   WsProjectsSearchEntriesRpc,
   WsProjectsWriteFileRpc,
   WsShellOpenInEditorRpc,
@@ -356,4 +471,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationGetTurnDiffRpc,
   WsOrchestrationGetFullThreadDiffRpc,
   WsOrchestrationReplayEventsRpc,
+  WsProviderListRpc,
+  WsProviderSetApiKeyRpc,
+  WsProviderRemoveRpc,
+  WsProviderHealthCheckRpc,
 );

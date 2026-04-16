@@ -12,8 +12,18 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+import { Route as SettingsSkillsRouteImport } from './routes/settings.skills'
+import { Route as SettingsSdksRouteImport } from './routes/settings.sdks'
+import { Route as SettingsProvidersRouteImport } from './routes/settings.providers'
+import { Route as SettingsPluginsRouteImport } from './routes/settings.plugins'
+import { Route as SettingsOutputStyleRouteImport } from './routes/settings.output-style'
+import { Route as SettingsMemoryRouteImport } from './routes/settings.memory'
+import { Route as SettingsMcpServersRouteImport } from './routes/settings.mcp-servers'
+import { Route as SettingsHooksRouteImport } from './routes/settings.hooks'
 import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
+import { Route as SettingsCommandsRouteImport } from './routes/settings.commands'
 import { Route as SettingsArchivedRouteImport } from './routes/settings.archived'
+import { Route as SettingsAgentsRouteImport } from './routes/settings.agents'
 import { Route as ChatThreadIdRouteImport } from './routes/_chat.$threadId'
 
 const SettingsRoute = SettingsRouteImport.update({
@@ -30,14 +40,64 @@ const ChatIndexRoute = ChatIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ChatRoute,
 } as any)
+const SettingsSkillsRoute = SettingsSkillsRouteImport.update({
+  id: '/skills',
+  path: '/skills',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsSdksRoute = SettingsSdksRouteImport.update({
+  id: '/sdks',
+  path: '/sdks',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsProvidersRoute = SettingsProvidersRouteImport.update({
+  id: '/providers',
+  path: '/providers',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsPluginsRoute = SettingsPluginsRouteImport.update({
+  id: '/plugins',
+  path: '/plugins',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsOutputStyleRoute = SettingsOutputStyleRouteImport.update({
+  id: '/output-style',
+  path: '/output-style',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsMemoryRoute = SettingsMemoryRouteImport.update({
+  id: '/memory',
+  path: '/memory',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsMcpServersRoute = SettingsMcpServersRouteImport.update({
+  id: '/mcp-servers',
+  path: '/mcp-servers',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsHooksRoute = SettingsHooksRouteImport.update({
+  id: '/hooks',
+  path: '/hooks',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsGeneralRoute = SettingsGeneralRouteImport.update({
   id: '/general',
   path: '/general',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsCommandsRoute = SettingsCommandsRouteImport.update({
+  id: '/commands',
+  path: '/commands',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsArchivedRoute = SettingsArchivedRouteImport.update({
   id: '/archived',
   path: '/archived',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsAgentsRoute = SettingsAgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
   getParentRoute: () => SettingsRoute,
 } as any)
 const ChatThreadIdRoute = ChatThreadIdRouteImport.update({
@@ -50,14 +110,34 @@ export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
   '/settings': typeof SettingsRouteWithChildren
   '/$threadId': typeof ChatThreadIdRoute
+  '/settings/agents': typeof SettingsAgentsRoute
   '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/commands': typeof SettingsCommandsRoute
   '/settings/general': typeof SettingsGeneralRoute
+  '/settings/hooks': typeof SettingsHooksRoute
+  '/settings/mcp-servers': typeof SettingsMcpServersRoute
+  '/settings/memory': typeof SettingsMemoryRoute
+  '/settings/output-style': typeof SettingsOutputStyleRoute
+  '/settings/plugins': typeof SettingsPluginsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/sdks': typeof SettingsSdksRoute
+  '/settings/skills': typeof SettingsSkillsRoute
 }
 export interface FileRoutesByTo {
   '/settings': typeof SettingsRouteWithChildren
   '/$threadId': typeof ChatThreadIdRoute
+  '/settings/agents': typeof SettingsAgentsRoute
   '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/commands': typeof SettingsCommandsRoute
   '/settings/general': typeof SettingsGeneralRoute
+  '/settings/hooks': typeof SettingsHooksRoute
+  '/settings/mcp-servers': typeof SettingsMcpServersRoute
+  '/settings/memory': typeof SettingsMemoryRoute
+  '/settings/output-style': typeof SettingsOutputStyleRoute
+  '/settings/plugins': typeof SettingsPluginsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/sdks': typeof SettingsSdksRoute
+  '/settings/skills': typeof SettingsSkillsRoute
   '/': typeof ChatIndexRoute
 }
 export interface FileRoutesById {
@@ -65,8 +145,18 @@ export interface FileRoutesById {
   '/_chat': typeof ChatRouteWithChildren
   '/settings': typeof SettingsRouteWithChildren
   '/_chat/$threadId': typeof ChatThreadIdRoute
+  '/settings/agents': typeof SettingsAgentsRoute
   '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/commands': typeof SettingsCommandsRoute
   '/settings/general': typeof SettingsGeneralRoute
+  '/settings/hooks': typeof SettingsHooksRoute
+  '/settings/mcp-servers': typeof SettingsMcpServersRoute
+  '/settings/memory': typeof SettingsMemoryRoute
+  '/settings/output-style': typeof SettingsOutputStyleRoute
+  '/settings/plugins': typeof SettingsPluginsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/sdks': typeof SettingsSdksRoute
+  '/settings/skills': typeof SettingsSkillsRoute
   '/_chat/': typeof ChatIndexRoute
 }
 export interface FileRouteTypes {
@@ -75,22 +165,52 @@ export interface FileRouteTypes {
     | '/'
     | '/settings'
     | '/$threadId'
+    | '/settings/agents'
     | '/settings/archived'
+    | '/settings/commands'
     | '/settings/general'
+    | '/settings/hooks'
+    | '/settings/mcp-servers'
+    | '/settings/memory'
+    | '/settings/output-style'
+    | '/settings/plugins'
+    | '/settings/providers'
+    | '/settings/sdks'
+    | '/settings/skills'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/settings'
     | '/$threadId'
+    | '/settings/agents'
     | '/settings/archived'
+    | '/settings/commands'
     | '/settings/general'
+    | '/settings/hooks'
+    | '/settings/mcp-servers'
+    | '/settings/memory'
+    | '/settings/output-style'
+    | '/settings/plugins'
+    | '/settings/providers'
+    | '/settings/sdks'
+    | '/settings/skills'
     | '/'
   id:
     | '__root__'
     | '/_chat'
     | '/settings'
     | '/_chat/$threadId'
+    | '/settings/agents'
     | '/settings/archived'
+    | '/settings/commands'
     | '/settings/general'
+    | '/settings/hooks'
+    | '/settings/mcp-servers'
+    | '/settings/memory'
+    | '/settings/output-style'
+    | '/settings/plugins'
+    | '/settings/providers'
+    | '/settings/sdks'
+    | '/settings/skills'
     | '/_chat/'
   fileRoutesById: FileRoutesById
 }
@@ -122,6 +242,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/settings/skills': {
+      id: '/settings/skills'
+      path: '/skills'
+      fullPath: '/settings/skills'
+      preLoaderRoute: typeof SettingsSkillsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/sdks': {
+      id: '/settings/sdks'
+      path: '/sdks'
+      fullPath: '/settings/sdks'
+      preLoaderRoute: typeof SettingsSdksRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/providers': {
+      id: '/settings/providers'
+      path: '/providers'
+      fullPath: '/settings/providers'
+      preLoaderRoute: typeof SettingsProvidersRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/plugins': {
+      id: '/settings/plugins'
+      path: '/plugins'
+      fullPath: '/settings/plugins'
+      preLoaderRoute: typeof SettingsPluginsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/output-style': {
+      id: '/settings/output-style'
+      path: '/output-style'
+      fullPath: '/settings/output-style'
+      preLoaderRoute: typeof SettingsOutputStyleRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/memory': {
+      id: '/settings/memory'
+      path: '/memory'
+      fullPath: '/settings/memory'
+      preLoaderRoute: typeof SettingsMemoryRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/mcp-servers': {
+      id: '/settings/mcp-servers'
+      path: '/mcp-servers'
+      fullPath: '/settings/mcp-servers'
+      preLoaderRoute: typeof SettingsMcpServersRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/hooks': {
+      id: '/settings/hooks'
+      path: '/hooks'
+      fullPath: '/settings/hooks'
+      preLoaderRoute: typeof SettingsHooksRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/general': {
       id: '/settings/general'
       path: '/general'
@@ -129,11 +305,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsGeneralRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/commands': {
+      id: '/settings/commands'
+      path: '/commands'
+      fullPath: '/settings/commands'
+      preLoaderRoute: typeof SettingsCommandsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/archived': {
       id: '/settings/archived'
       path: '/archived'
       fullPath: '/settings/archived'
       preLoaderRoute: typeof SettingsArchivedRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/agents': {
+      id: '/settings/agents'
+      path: '/agents'
+      fullPath: '/settings/agents'
+      preLoaderRoute: typeof SettingsAgentsRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/_chat/$threadId': {
@@ -159,13 +349,33 @@ const ChatRouteChildren: ChatRouteChildren = {
 const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
 interface SettingsRouteChildren {
+  SettingsAgentsRoute: typeof SettingsAgentsRoute
   SettingsArchivedRoute: typeof SettingsArchivedRoute
+  SettingsCommandsRoute: typeof SettingsCommandsRoute
   SettingsGeneralRoute: typeof SettingsGeneralRoute
+  SettingsHooksRoute: typeof SettingsHooksRoute
+  SettingsMcpServersRoute: typeof SettingsMcpServersRoute
+  SettingsMemoryRoute: typeof SettingsMemoryRoute
+  SettingsOutputStyleRoute: typeof SettingsOutputStyleRoute
+  SettingsPluginsRoute: typeof SettingsPluginsRoute
+  SettingsProvidersRoute: typeof SettingsProvidersRoute
+  SettingsSdksRoute: typeof SettingsSdksRoute
+  SettingsSkillsRoute: typeof SettingsSkillsRoute
 }
 
 const SettingsRouteChildren: SettingsRouteChildren = {
+  SettingsAgentsRoute: SettingsAgentsRoute,
   SettingsArchivedRoute: SettingsArchivedRoute,
+  SettingsCommandsRoute: SettingsCommandsRoute,
   SettingsGeneralRoute: SettingsGeneralRoute,
+  SettingsHooksRoute: SettingsHooksRoute,
+  SettingsMcpServersRoute: SettingsMcpServersRoute,
+  SettingsMemoryRoute: SettingsMemoryRoute,
+  SettingsOutputStyleRoute: SettingsOutputStyleRoute,
+  SettingsPluginsRoute: SettingsPluginsRoute,
+  SettingsProvidersRoute: SettingsProvidersRoute,
+  SettingsSdksRoute: SettingsSdksRoute,
+  SettingsSkillsRoute: SettingsSkillsRoute,
 }
 
 const SettingsRouteWithChildren = SettingsRoute._addFileChildren(

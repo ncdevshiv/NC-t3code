@@ -93,6 +93,21 @@ export interface WsRpcClient {
     readonly replayEvents: RpcUnaryMethod<typeof ORCHESTRATION_WS_METHODS.replayEvents>;
     readonly onDomainEvent: RpcStreamMethod<typeof WS_METHODS.subscribeOrchestrationDomainEvents>;
   };
+  readonly sdk: {
+    readonly detectAll: RpcUnaryNoArgMethod<typeof WS_METHODS.sdkDetectAll>;
+    readonly install: RpcUnaryMethod<typeof WS_METHODS.sdkInstall>;
+    readonly uninstall: RpcUnaryMethod<typeof WS_METHODS.sdkUninstall>;
+    readonly installStart: RpcUnaryMethod<typeof WS_METHODS.sdkInstallStart>;
+    readonly installCancel: RpcUnaryMethod<typeof WS_METHODS.sdkInstallCancel>;
+    readonly installResult: RpcUnaryMethod<typeof WS_METHODS.sdkInstallResult>;
+    readonly onInstallEvent: RpcStreamMethod<typeof WS_METHODS.subscribeSdkInstallEvents>;
+  };
+  readonly provider: {
+    readonly listProviders: RpcUnaryNoArgMethod<typeof WS_METHODS.providerList>;
+    readonly setApiKey: RpcUnaryMethod<typeof WS_METHODS.providerSetApiKey>;
+    readonly removeProvider: RpcUnaryMethod<typeof WS_METHODS.providerRemove>;
+    readonly healthCheck: RpcUnaryNoArgMethod<typeof WS_METHODS.providerHealthCheck>;
+  };
 }
 
 let sharedWsRpcClient: WsRpcClient | null = null;
@@ -202,6 +217,27 @@ export function createWsRpcClient(transport = new WsTransport()): WsRpcClient {
           (client) => client[WS_METHODS.subscribeOrchestrationDomainEvents]({}),
           listener,
         ),
+    },
+    sdk: {
+      detectAll: () => transport.request((client) => client[WS_METHODS.sdkDetectAll]({})),
+      install: (input) => transport.request((client) => client[WS_METHODS.sdkInstall](input)),
+      uninstall: (input) => transport.request((client) => client[WS_METHODS.sdkUninstall](input)),
+      installStart: (input) =>
+        transport.request((client) => client[WS_METHODS.sdkInstallStart](input)),
+      installCancel: (input) =>
+        transport.request((client) => client[WS_METHODS.sdkInstallCancel](input)),
+      installResult: (input) =>
+        transport.request((client) => client[WS_METHODS.sdkInstallResult](input)),
+      onInstallEvent: (listener) =>
+        transport.subscribe((client) => client[WS_METHODS.subscribeSdkInstallEvents]({}), listener),
+    },
+    provider: {
+      listProviders: () => transport.request((client) => client[WS_METHODS.providerList]({})),
+      setApiKey: (input) =>
+        transport.request((client) => client[WS_METHODS.providerSetApiKey](input)),
+      removeProvider: (input) =>
+        transport.request((client) => client[WS_METHODS.providerRemove](input)),
+      healthCheck: () => transport.request((client) => client[WS_METHODS.providerHealthCheck]({})),
     },
   };
 }

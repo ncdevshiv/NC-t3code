@@ -27,6 +27,7 @@ import type {
   ServerProviderUpdatedPayload,
   ServerUpsertKeybindingResult,
 } from "./server";
+import type { ProviderInfo, ProviderHealthStatus } from "./providerConfig";
 import type {
   TerminalClearInput,
   TerminalCloseInput,
@@ -49,6 +50,7 @@ import type {
 } from "./orchestration";
 import { EditorId } from "./editor";
 import { ServerSettings, ServerSettingsPatch } from "./settings";
+import type { SdkDetectionResult, SdkInstallResult, SdkUninstallResult } from "./sdk";
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;
@@ -181,5 +183,44 @@ export interface NativeApi {
     ) => Promise<OrchestrationGetFullThreadDiffResult>;
     replayEvents: (fromSequenceExclusive: number) => Promise<OrchestrationEvent[]>;
     onDomainEvent: (callback: (event: OrchestrationEvent) => void) => () => void;
+  };
+  sdk: {
+    detectAll: () => Promise<SdkDetectionResult[]>;
+    install: (sdkId: string, version?: string) => Promise<SdkInstallResult>;
+    uninstall: (sdkId: string) => Promise<SdkUninstallResult>;
+    installStart: (sdkId: string, version?: string) => Promise<string>;
+    installCancel: (installId: string) => Promise<boolean>;
+    installResult: (installId: string) => Promise<{
+      installId: string;
+      sdkId: string;
+      version: string | null;
+      status: string;
+      progress: number;
+      output: string;
+      installedPath: string | null;
+      error: string | null;
+      startedAt: string;
+      completedAt: string | null;
+    }>;
+    onInstallEvent: (
+      callback: (event: {
+        installId: string;
+        sdkId: string;
+        version: string | null;
+        status: string;
+        progress: number;
+        output: string;
+        installedPath: string | null;
+        error: string | null;
+        startedAt: string;
+        completedAt: string | null;
+      }) => void,
+    ) => () => void;
+  };
+  provider: {
+    listProviders: () => Promise<ProviderInfo[]>;
+    setApiKey: (providerId: string, apiKey: string) => Promise<boolean>;
+    removeProvider: (providerId: string) => Promise<boolean>;
+    healthCheck: () => Promise<ProviderHealthStatus[]>;
   };
 }

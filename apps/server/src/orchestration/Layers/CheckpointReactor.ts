@@ -1,6 +1,7 @@
 import {
   CommandId,
   EventId,
+  GitCommandError,
   MessageId,
   type ProjectId,
   ThreadId,
@@ -8,7 +9,7 @@ import {
   type OrchestrationEvent,
   type ProviderRuntimeEvent,
 } from "@t3tools/contracts";
-import { Cause, Effect, Layer, Option, Stream } from "effect";
+import { Cause, Effect, Layer, Option, Schema, Stream } from "effect";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 
 import { parseTurnDiffFilesFromUnifiedDiff } from "../../checkpointing/Diffs.ts";
@@ -38,6 +39,19 @@ type ReactorInput =
 
 function toTurnId(value: string | undefined): TurnId | null {
   return value === undefined ? null : TurnId.makeUnsafe(String(value));
+}
+
+function extractErrorDetail(error: unknown, fallbackMessage: string): string {
+  if (Schema.is(GitCommandError)(error)) {
+    return error.detail;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "string") {
+    return error;
+  }
+  return fallbackMessage;
 }
 
 function sameId(left: string | null | undefined, right: string | null | undefined): boolean {
@@ -699,7 +713,7 @@ const make = Effect.gen(function* () {
           appendRevertFailureActivity({
             threadId: event.payload.threadId,
             turnCount: event.payload.turnCount,
-            detail: error.message,
+            detail: extractErrorDetail(error, "Checkpoint revert failed"),
             createdAt: new Date().toISOString(),
           }),
         ),
@@ -718,7 +732,7 @@ const make = Effect.gen(function* () {
           appendCaptureFailureActivity({
             threadId: event.payload.threadId,
             turnId: event.payload.turnId,
-            detail: error.message,
+            detail: extractErrorDetail(error, "Checkpoint capture failed"),
             createdAt: new Date().toISOString(),
           }).pipe(Effect.catch(() => Effect.void)),
         ),
@@ -741,7 +755,7 @@ const make = Effect.gen(function* () {
           appendCaptureFailureActivity({
             threadId: event.threadId,
             turnId,
-            detail: error.message,
+            detail: extractErrorDetail(error, "Checkpoint capture failed"),
             createdAt: new Date().toISOString(),
           }).pipe(Effect.catch(() => Effect.void)),
         ),

@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git add:*)",
+      "Bash(git commit -m ':*)",
+      "Bash(mkdir -p \"F:\\\\t3code-main\\\\prd\")",
+      "Read(//f/t3code-main/docs/superpowers/**)",
+      "Bash(realpath:*)",
+      "Bash(cp /f/t3code-main/NC-t3code/docs/superpowers/specs/2026-04-06-nc-code-svelte-design.md /f/t3code-main/prd/)",
+      "Bash(cp /f/t3code-main/NC-t3code/docs/superpowers/specs/2026-04-06-nc-code-svelte-UI-DESIGN.md /f/t3code-main/prd/)"
+    ]
+  }
+}

@@ -13,10 +13,10 @@ All values must be copied exactly from `index.css`. No approximations.
 ### 1.1 Radius
 
 ```css
---radius: 0.625rem;        /* 10px - base radius */
---radius-sm: calc(var(--radius) - 4px);  /* 6px */
---radius-md: calc(var(--radius) - 2px);  /* 8px */
---radius-lg: var(--radius);              /* 10px */
+--radius: 0.625rem; /* 10px - base radius */
+--radius-sm: calc(var(--radius) - 4px); /* 6px */
+--radius-md: calc(var(--radius) - 2px); /* 8px */
+--radius-lg: var(--radius); /* 10px */
 --radius-xl: calc(var(--radius) + 4px); /* 14px */
 --radius-2xl: calc(var(--radius) + 8px); /* 18px */
 --radius-3xl: calc(var(--radius) + 12px); /* 22px */
@@ -37,10 +37,10 @@ color-scheme: light;
 --popover: var(--color-white);
 --popover-foreground: var(--color-neutral-800);
 
---primary: oklch(0.488 0.217 264);        /* Blue-purple */
+--primary: oklch(0.488 0.217 264); /* Blue-purple */
 --primary-foreground: var(--color-white);
 
---secondary: oklch(0 0 0 / 4%);           /* 4% black */
+--secondary: oklch(0 0 0 / 4%); /* 4% black */
 --secondary-foreground: var(--color-neutral-800);
 
 --muted: oklch(0 0 0 / 4%);
@@ -52,9 +52,9 @@ color-scheme: light;
 --destructive: var(--color-red-500);
 --destructive-foreground: var(--color-red-700);
 
---border: oklch(0 0 0 / 8%);             /* 8% black */
---input: oklch(0 0 0 / 10%);             /* 10% black */
---ring: oklch(0.488 0.217 264);          /* Matches primary */
+--border: oklch(0 0 0 / 8%); /* 8% black */
+--input: oklch(0 0 0 / 10%); /* 10% black */
+--ring: oklch(0.488 0.217 264); /* Matches primary */
 
 --info: var(--color-blue-500);
 --info-foreground: var(--color-blue-700);
@@ -80,10 +80,10 @@ color-scheme: dark;
 --popover: color-mix(in srgb, var(--background) 98%, var(--color-white));
 --popover-foreground: var(--color-neutral-100);
 
---primary: oklch(0.588 0.217 264);        /* Slightly lighter blue-purple */
+--primary: oklch(0.588 0.217 264); /* Slightly lighter blue-purple */
 --primary-foreground: var(--color-white);
 
---secondary: oklch(0 0 0 / 4%);           /* 4% white = more visible */
+--secondary: oklch(0 0 0 / 4%); /* 4% white = more visible */
 --secondary-foreground: var(--color-neutral-100);
 
 --muted: oklch(0 0 0 / 4%);
@@ -95,8 +95,8 @@ color-scheme: dark;
 --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
 --destructive-foreground: var(--color-red-400);
 
---border: oklch(0 0 0 / 6%);             /* 6% white */
---input: oklch(0 0 0 / 8%);              /* 8% white */
+--border: oklch(0 0 0 / 6%); /* 6% white */
+--input: oklch(0 0 0 / 8%); /* 8% white */
 --ring: oklch(0.588 0.217 264);
 
 --info: var(--color-blue-500);
@@ -113,13 +113,20 @@ color-scheme: dark;
 
 ```css
 body {
-  font-family: "DM Sans", -apple-system, BlinkMacSystemFont,
-               "Segoe UI", system-ui, sans-serif;
+  font-family:
+    "DM Sans",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
 }
 
-pre, code, textarea, input {
-  font-family: "SF Mono", "SFMono-Regular", Consolas,
-               "Liberation Mono", Menlo, monospace;
+pre,
+code,
+textarea,
+input {
+  font-family: "SF Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 }
 ```
 
@@ -128,25 +135,40 @@ pre, code, textarea, input {
 ```css
 /* Ultrathink rainbow - for agent "thinking" state */
 @keyframes ultrathink-rainbow {
-  0%   { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
 }
 
 /* Chroma shift - hue rotation on thinking text */
 @keyframes ultrathink-chroma-shift {
-  0%   { filter: hue-rotate(0deg) saturate(1.2); }
-  100% { filter: hue-rotate(360deg) saturate(1.2); }
+  0% {
+    filter: hue-rotate(0deg) saturate(1.2);
+  }
+  100% {
+    filter: hue-rotate(360deg) saturate(1.2);
+  }
 }
 
 /* Skeleton loading */
 @keyframes skeleton {
-  to { background-position: -200% 0; }
+  to {
+    background-position: -200% 0;
+  }
 }
 
 /* Working indicator - three pulsing dots */
 @keyframes pulse-dot {
-  0%, 100% { opacity: 0.3; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 ```
 
@@ -171,25 +193,25 @@ Border radius (inputs):  0.375rem (6px)
 
 Every agent action has a **tone** that determines its visual treatment:
 
-| Tone | Color | Icon | Use Case |
-|---|---|---|---|
-| `thinking` | Rainbow gradient (`ultrathink-pill`) | BotIcon | Agent reasoning, planning |
-| `tool` | `text-muted-foreground/70` | ToolIcon (contextual) | Tool execution |
-| `info` | `text-muted-foreground/40` | CheckIcon | Status updates |
-| `error` | `text-rose-300/50` | CircleAlertIcon | Errors |
+| Tone       | Color                                | Icon                  | Use Case                  |
+| ---------- | ------------------------------------ | --------------------- | ------------------------- |
+| `thinking` | Rainbow gradient (`ultrathink-pill`) | BotIcon               | Agent reasoning, planning |
+| `tool`     | `text-muted-foreground/70`           | ToolIcon (contextual) | Tool execution            |
+| `info`     | `text-muted-foreground/40`           | CheckIcon             | Status updates            |
+| `error`    | `text-rose-300/50`                   | CircleAlertIcon       | Errors                    |
 
 ### 2.2 Tool Icons (contextual by item type)
 
 ```typescript
 // From workEntryIcon() in MessagesTimeline.tsx
 const ToolIcons = {
-  command_execution: TerminalIcon,    // Shell commands
-  file_read: EyeIcon,                // File reads
-  file_change: SquarePenIcon,        // File modifications
-  web_search: GlobeIcon,             // Web fetches
-  image_view: EyeIcon,               // Image operations
-  mcp_tool_call: WrenchIcon,        // MCP tool calls
-  dynamic_tool_call: HammerIcon,     // Dynamic tools
+  command_execution: TerminalIcon, // Shell commands
+  file_read: EyeIcon, // File reads
+  file_change: SquarePenIcon, // File modifications
+  web_search: GlobeIcon, // Web fetches
+  image_view: EyeIcon, // Image operations
+  mcp_tool_call: WrenchIcon, // MCP tool calls
+  dynamic_tool_call: HammerIcon, // Dynamic tools
   collab_agent_tool_call: HammerIcon, // Collaboration agents
 };
 ```
@@ -227,6 +249,7 @@ The UI must clearly display the agent's current **phase**:
 The work log is the **primary visibility mechanism**. Unlike the current implementation, the new design should:
 
 **A. Streaming tool call cards** — When a tool is called, immediately show:
+
 ```
 ┌─────────────────────────────────────────────────────────┐
 │ 🔧 bash                                                 │
@@ -237,6 +260,7 @@ The work log is the **primary visibility mechanism**. Unlike the current impleme
 ```
 
 When the tool returns:
+
 ```
 ┌─────────────────────────────────────────────────────────┐
 │ ✓ bash                                                 │
@@ -250,6 +274,7 @@ When the tool returns:
 ```
 
 **B. Thinking blocks** — When agent is reasoning:
+
 ```
 ┌─────────────────────────────────────────────────────────┐
 │ 💭 Thinking...                                           │
@@ -263,6 +288,7 @@ When the tool returns:
 ```
 
 **C. Thinking phase animation** — The entire thinking block has:
+
 - Rainbow gradient border (`ultrathink-pill` animation)
 - Each reasoning step fades in with 200ms ease
 - Subtle pulsing glow effect on the thinking icon
@@ -385,6 +411,7 @@ When the tool returns:
 ### 3.1 Message Types & Layout
 
 **User Message** (right-aligned):
+
 ```svelte
 <div class="message user-message">
   <div class="message-bubble">
@@ -416,6 +443,7 @@ When the tool returns:
 ```
 
 **Assistant Message** (left-aligned):
+
 ```svelte
 <div class="message assistant-message">
   <!-- Avatar: BotIcon in a circle -->
@@ -489,14 +517,20 @@ When streaming, characters appear with a subtle fade-in:
 }
 
 @keyframes cursor-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
 }
 ```
 
 ### 3.3 Completion Divider
 
 Between assistant message turns:
+
 ```css
 .completion-divider {
   display: flex;
@@ -526,6 +560,7 @@ Between assistant message turns:
 ### 3.4 "Working" Indicator
 
 When agent is actively processing:
+
 ```svelte
 <div class="working-indicator">
   <span class="dot" style="animation-delay: 0ms" />
@@ -556,8 +591,15 @@ When agent is actively processing:
 }
 
 @keyframes pulse-dot {
-  0%, 100% { opacity: 0.3; transform: scale(0.8); }
-  50% { opacity: 1; transform: scale(1); }
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 ```
 
@@ -568,19 +610,20 @@ When agent is actively processing:
 ### 4.1 Drawer Behavior
 
 ```typescript
-const MIN_DRAWER_HEIGHT = 180;   // px
-const MAX_DRAWER_RATIO = 0.75;  // 75% of viewport height
+const MIN_DRAWER_HEIGHT = 180; // px
+const MAX_DRAWER_RATIO = 0.75; // 75% of viewport height
 
 // Drawer states
 type DrawerState =
-  | { status: 'closed' }
-  | { status: 'open'; height: number; }
-  | { status: 'resizing'; height: number; };
+  | { status: "closed" }
+  | { status: "open"; height: number }
+  | { status: "resizing"; height: number };
 ```
 
 ### 4.2 Terminal Tab Bar
 
 When multiple terminals exist:
+
 ```
 ┌──────────────────────────────────────────────────────────┐
 │ [Terminal 1] [Terminal 2] [+]        [▤] [−] [×]        │
@@ -597,46 +640,48 @@ When multiple terminals exist:
 Derived from app CSS at runtime:
 
 **Dark theme:**
+
 ```typescript
 const darkTheme: ITheme = {
-  background: 'rgb(14, 18, 24)',
-  foreground: 'rgb(237, 241, 247)',
-  cursor: 'rgb(180, 203, 255)',
-  selectionBackground: 'rgba(180, 203, 255, 0.25)',
-  black: 'rgb(24, 30, 38)',
-  red: 'rgb(255, 122, 142)',
-  green: 'rgb(134, 231, 149)',
-  yellow: 'rgb(244, 205, 114)',
-  blue: 'rgb(137, 190, 255)',
-  magenta: 'rgb(208, 176, 255)',
-  cyan: 'rgb(124, 232, 237)',
-  white: 'rgb(210, 218, 230)',
-  brightBlack: 'rgb(110, 120, 136)',
-  brightRed: 'rgb(255, 168, 180)',
-  brightGreen: 'rgb(176, 245, 186)',
-  brightYellow: 'rgb(255, 224, 149)',
-  brightBlue: 'rgb(174, 210, 255)',
-  brightMagenta: 'rgb(229, 203, 255)',
-  brightCyan: 'rgb(167, 244, 247)',
-  brightWhite: 'rgb(244, 247, 252)',
+  background: "rgb(14, 18, 24)",
+  foreground: "rgb(237, 241, 247)",
+  cursor: "rgb(180, 203, 255)",
+  selectionBackground: "rgba(180, 203, 255, 0.25)",
+  black: "rgb(24, 30, 38)",
+  red: "rgb(255, 122, 142)",
+  green: "rgb(134, 231, 149)",
+  yellow: "rgb(244, 205, 114)",
+  blue: "rgb(137, 190, 255)",
+  magenta: "rgb(208, 176, 255)",
+  cyan: "rgb(124, 232, 237)",
+  white: "rgb(210, 218, 230)",
+  brightBlack: "rgb(110, 120, 136)",
+  brightRed: "rgb(255, 168, 180)",
+  brightGreen: "rgb(176, 245, 186)",
+  brightYellow: "rgb(255, 224, 149)",
+  brightBlue: "rgb(174, 210, 255)",
+  brightMagenta: "rgb(229, 203, 255)",
+  brightCyan: "rgb(167, 244, 247)",
+  brightWhite: "rgb(244, 247, 252)",
 };
 ```
 
 **Light theme:**
+
 ```typescript
 const lightTheme: ITheme = {
-  background: 'rgb(255, 255, 255)',
-  foreground: 'rgb(28, 33, 41)',
-  cursor: 'rgb(38, 56, 78)',
-  selectionBackground: 'rgba(37, 63, 99, 0.2)',
-  black: 'rgb(44, 53, 66)',
-  red: 'rgb(191, 70, 87)',
-  green: 'rgb(60, 126, 86)',
-  yellow: 'rgb(146, 112, 35)',
-  blue: 'rgb(72, 102, 163)',
-  magenta: 'rgb(132, 86, 149)',
-  cyan: 'rgb(53, 127, 141)',
-  white: 'rgb(210, 215, 223)',
+  background: "rgb(255, 255, 255)",
+  foreground: "rgb(28, 33, 41)",
+  cursor: "rgb(38, 56, 78)",
+  selectionBackground: "rgba(37, 63, 99, 0.2)",
+  black: "rgb(44, 53, 66)",
+  red: "rgb(191, 70, 87)",
+  green: "rgb(60, 126, 86)",
+  yellow: "rgb(146, 112, 35)",
+  blue: "rgb(72, 102, 163)",
+  magenta: "rgb(132, 86, 149)",
+  cyan: "rgb(53, 127, 141)",
+  white: "rgb(210, 215, 223)",
   // ... bright variants adjusted similarly
 };
 ```
@@ -676,6 +721,7 @@ const lightTheme: ITheme = {
 - **Plan** — Plan mode with Shift+Tab toggle (when composer focused)
 
 Mode toggle button:
+
 ```svelte
 <button class="mode-toggle"
         class:active={mode === 'plan'}
@@ -689,6 +735,7 @@ Mode toggle button:
 ### 5.3 Slash Command Menu
 
 Floating above composer:
+
 ```css
 .command-menu {
   position: absolute;
@@ -719,6 +766,7 @@ Floating above composer:
 ### 5.4 Terminal Context Chips
 
 When user adds terminal selection to chat:
+
 ```svelte
 <span class="terminal-context-chip">
   <TerminalSquareIcon size={12} />
@@ -820,6 +868,7 @@ When user adds terminal selection to chat:
 ### 6.3 Real-Time Sidebar Updates
 
 When agent sends an activity or message:
+
 1. The selected thread's **preview text** updates immediately (last message content)
 2. The **timestamp** shows relative time ("just now", "2s ago") updating every second
 3. If agent is **working** on selected thread: show animated indicator in the thread row
@@ -878,8 +927,14 @@ When agent sends an activity or message:
 }
 
 @keyframes pulse-ring {
-  0% { transform: scale(0.8); opacity: 1; }
-  100% { transform: scale(1.4); opacity: 0; }
+  0% {
+    transform: scale(0.8);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
 }
 ```
 
@@ -1095,8 +1150,9 @@ Used for inline thinking indicators:
 
 ```css
 .panel {
-  transition: height var(--transition-normal),
-              opacity var(--transition-normal);
+  transition:
+    height var(--transition-normal),
+    opacity var(--transition-normal);
   overflow: hidden;
 }
 
@@ -1130,8 +1186,12 @@ Used for inline thinking indicators:
 }
 
 /* Stagger for multiple items */
-.message:nth-child(2) { animation-delay: 50ms; }
-.message:nth-child(3) { animation-delay: 100ms; }
+.message:nth-child(2) {
+  animation-delay: 50ms;
+}
+.message:nth-child(3) {
+  animation-delay: 100ms;
+}
 ```
 
 ### 10.4 Activity Entry Streaming
@@ -1250,28 +1310,44 @@ button.primary:active:not(:disabled) {
 
 ## 12. Typography Scale
 
-| Element | Size | Weight | Line Height |
-|---|---|---|---|
-| H1 | 24px | 600 | 1.2 |
-| H2 | 20px | 600 | 1.3 |
-| H3 | 16px | 600 | 1.4 |
-| Body | 14px | 400 | 1.5 |
-| Small | 12px | 400 | 1.5 |
-| Tiny | 10px | 500 | 1.4 |
-| Code | 13px | 400 | 1.5 |
-| Timestamp | 10px | 400 | 1 |
+| Element   | Size | Weight | Line Height |
+| --------- | ---- | ------ | ----------- |
+| H1        | 24px | 600    | 1.2         |
+| H2        | 20px | 600    | 1.3         |
+| H3        | 16px | 600    | 1.4         |
+| Body      | 14px | 400    | 1.5         |
+| Small     | 12px | 400    | 1.5         |
+| Tiny      | 10px | 500    | 1.4         |
+| Code      | 13px | 400    | 1.5         |
+| Timestamp | 10px | 400    | 1           |
 
 ### 12.1 Text Colors
 
 ```css
-.text-foreground         { color: var(--foreground); }
-.text-muted             { color: var(--muted-foreground); }
-.text-muted-foreground\/XX% { color: color-mix(in srgb, var(--muted-foreground) XX%, transparent); }
-.text-primary           { color: var(--primary); }
-.text-destructive        { color: var(--destructive); }
-.text-success           { color: var(--success); }
-.text-warning           { color: var(--warning); }
-.text-info              { color: var(--info); }
+.text-foreground {
+  color: var(--foreground);
+}
+.text-muted {
+  color: var(--muted-foreground);
+}
+.text-muted-foreground\/XX% {
+  color: color-mix(in srgb, var(--muted-foreground) XX%, transparent);
+}
+.text-primary {
+  color: var(--primary);
+}
+.text-destructive {
+  color: var(--destructive);
+}
+.text-success {
+  color: var(--success);
+}
+.text-warning {
+  color: var(--warning);
+}
+.text-info {
+  color: var(--info);
+}
 ```
 
 ---
@@ -1330,17 +1406,17 @@ button.primary:active:not(:disabled) {
 
 Every interactive component must have all states implemented:
 
-| Component | Default | Hover | Active/Pressed | Disabled | Loading | Error | Empty |
-|---|---|---|---|---|---|---|---|
-| Button (primary) | ✓ | ✓ | ✓ | ✓ | +spinner | — | — |
-| Button (secondary) | ✓ | ✓ | ✓ | ✓ | +spinner | — | — |
-| Input | ✓ | ✓ | ✓ | ✓ | — | +red border | placeholder |
-| Thread row | ✓ | ✓ | selected state | — | live pulse | — | "No threads" |
-| Tool card | collapsed | expand hint | expanded | loading | spinner | error border | — |
-| Terminal tab | ✓ | close visible | active indicator | — | reconnecting | disconnected | — |
-| Composer | placeholder | focus ring | typing | disabled | — | — | — |
-| Model picker | current model | dropdown visible | — | no models | loading | error | "Select model" |
-| Message | ✓ | copy visible | — | — | streaming | error state | "No messages" |
+| Component          | Default       | Hover            | Active/Pressed   | Disabled  | Loading      | Error        | Empty          |
+| ------------------ | ------------- | ---------------- | ---------------- | --------- | ------------ | ------------ | -------------- |
+| Button (primary)   | ✓             | ✓                | ✓                | ✓         | +spinner     | —            | —              |
+| Button (secondary) | ✓             | ✓                | ✓                | ✓         | +spinner     | —            | —              |
+| Input              | ✓             | ✓                | ✓                | ✓         | —            | +red border  | placeholder    |
+| Thread row         | ✓             | ✓                | selected state   | —         | live pulse   | —            | "No threads"   |
+| Tool card          | collapsed     | expand hint      | expanded         | loading   | spinner      | error border | —              |
+| Terminal tab       | ✓             | close visible    | active indicator | —         | reconnecting | disconnected | —              |
+| Composer           | placeholder   | focus ring       | typing           | disabled  | —            | —            | —              |
+| Model picker       | current model | dropdown visible | —                | no models | loading      | error        | "Select model" |
+| Message            | ✓             | copy visible     | —                | —         | streaming    | error state  | "No messages"  |
 
 ---
 
@@ -1350,15 +1426,15 @@ When switching themes, suppress all transitions to avoid flash:
 
 ```javascript
 // On theme switch start
-document.documentElement.classList.add('no-transitions');
+document.documentElement.classList.add("no-transitions");
 
 // Apply new theme variables
-document.documentElement.classList.toggle('dark', isDark);
+document.documentElement.classList.toggle("dark", isDark);
 
 // After paint, remove suppression
 requestAnimationFrame(() => {
   requestAnimationFrame(() => {
-    document.documentElement.classList.remove('no-transitions');
+    document.documentElement.classList.remove("no-transitions");
   });
 });
 ```
@@ -1410,12 +1486,14 @@ class ActivityStore {
     this.activities.push(entry);
 
     // Remove flag after animation completes
-    setTimeout(() => { entry.isNew = false; }, 300);
+    setTimeout(() => {
+      entry.isNew = false;
+    }, 300);
   }
 
   // Update streaming output
   appendToActivity(id: string, chunk: string) {
-    const entry = this.activities.find(a => a.id === id);
+    const entry = this.activities.find((a) => a.id === id);
     if (entry) {
       entry.output += chunk;
       entry.isStreaming = true;
@@ -1423,11 +1501,11 @@ class ActivityStore {
   }
 
   completeActivity(id: string, finalOutput: string, duration: number) {
-    const entry = this.activities.find(a => a.id === id);
+    const entry = this.activities.find((a) => a.id === id);
     if (entry) {
       entry.output = finalOutput;
       entry.duration = duration;
-      entry.status = 'completed';
+      entry.status = "completed";
       entry.isStreaming = false;
     }
   }
@@ -1437,6 +1515,7 @@ class ActivityStore {
 ### 16.3 Realtime Sidebar Sync
 
 When any thread's state changes (via gRPC stream):
+
 1. Update the thread in the sidebar store
 2. Svelte's `$derived` recalculates the displayed thread list
 3. Only the changed thread row re-renders (fine-grained reactivity)
@@ -1444,4 +1523,4 @@ When any thread's state changes (via gRPC stream):
 
 ---
 
-*End of UI/UX Design Specification.*
+_End of UI/UX Design Specification._

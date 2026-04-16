@@ -67,6 +67,7 @@ The application communicates with its own Rust backend via **gRPC** over a Unix 
 **Runtime:** Tokio async runtime. All services are `tokio::spawn` tasks communicating via channels.
 
 **Database:** SQLite via `rusqlite` or `sqlx` (with SQLite). Two databases:
+
 - `orchestration.db` — event store, read model projections
 - `config.db` — providers, models, API keys, tools, settings
 
@@ -226,37 +227,37 @@ CREATE TABLE settings (
 
 Each component is ported from `apps/web/src/components/` to Svelte 5 `.svelte` files.
 
-| Current (React) | New (Svelte 5) | Notes |
-|---|---|---|
-| `ChatView.browser.tsx` | `ChatView.svelte` | Main orchestrator |
-| `MessagesTimeline.tsx` | `MessagesTimeline.svelte` | Virtualized list |
-| `ThreadTerminalDrawer.tsx` | `ThreadTerminalDrawer.svelte` | Terminal dock |
-| `TerminalViewport.tsx` | `TerminalViewport.svelte` | xterm.js integration |
-| `ComposerPromptEditor.tsx` | `ComposerPromptEditor.svelte` | Message input |
-| `DiffPanel.tsx` | `DiffPanel.svelte` | File diff viewer |
-| `ProviderModelPicker.tsx` | `ProviderModelPicker.svelte` | Model selector |
-| `ComposerPendingApprovalPanel.tsx` | `ComposerPendingApprovalPanel.svelte` | Approval UI |
-| `ComposerPendingUserInputPanel.tsx` | `ComposerPendingUserInputPanel.svelte` | User input UI |
-| `SettingsSidebarNav.tsx` | `SettingsSidebarNav.svelte` | Settings nav |
-| `settings.general.tsx` | `routes/settings.general.svelte` | General settings |
-| `settings.agents.tsx` (new) | `routes/settings.agents.svelte` | Agent config |
-| `settings.tools.tsx` (new) | `routes/settings.tools.svelte` | Tools CRUD |
-| `settings.commands.tsx` (new) | `routes/settings.commands.svelte` | Commands |
-| `settings.hooks.tsx` (new) | `routes/settings.hooks.svelte` | Hooks |
-| `settings.mcp-servers.tsx` (new) | `routes/settings.mcp-servers.svelte` | MCP servers |
-| `settings.memory.tsx` (new) | `routes/settings.memory.svelte` | Memory config |
-| `settings.output-style.tsx` (new) | `routes/settings.output-style.svelte` | Output style |
-| `settings.plugins.tsx` (new) | `routes/settings.plugins.svelte` | Plugins |
-| `settings.skills.tsx` (new) | `routes/settings.skills.svelte` | Skills |
+| Current (React)                     | New (Svelte 5)                         | Notes                |
+| ----------------------------------- | -------------------------------------- | -------------------- |
+| `ChatView.browser.tsx`              | `ChatView.svelte`                      | Main orchestrator    |
+| `MessagesTimeline.tsx`              | `MessagesTimeline.svelte`              | Virtualized list     |
+| `ThreadTerminalDrawer.tsx`          | `ThreadTerminalDrawer.svelte`          | Terminal dock        |
+| `TerminalViewport.tsx`              | `TerminalViewport.svelte`              | xterm.js integration |
+| `ComposerPromptEditor.tsx`          | `ComposerPromptEditor.svelte`          | Message input        |
+| `DiffPanel.tsx`                     | `DiffPanel.svelte`                     | File diff viewer     |
+| `ProviderModelPicker.tsx`           | `ProviderModelPicker.svelte`           | Model selector       |
+| `ComposerPendingApprovalPanel.tsx`  | `ComposerPendingApprovalPanel.svelte`  | Approval UI          |
+| `ComposerPendingUserInputPanel.tsx` | `ComposerPendingUserInputPanel.svelte` | User input UI        |
+| `SettingsSidebarNav.tsx`            | `SettingsSidebarNav.svelte`            | Settings nav         |
+| `settings.general.tsx`              | `routes/settings.general.svelte`       | General settings     |
+| `settings.agents.tsx` (new)         | `routes/settings.agents.svelte`        | Agent config         |
+| `settings.tools.tsx` (new)          | `routes/settings.tools.svelte`         | Tools CRUD           |
+| `settings.commands.tsx` (new)       | `routes/settings.commands.svelte`      | Commands             |
+| `settings.hooks.tsx` (new)          | `routes/settings.hooks.svelte`         | Hooks                |
+| `settings.mcp-servers.tsx` (new)    | `routes/settings.mcp-servers.svelte`   | MCP servers          |
+| `settings.memory.tsx` (new)         | `routes/settings.memory.svelte`        | Memory config        |
+| `settings.output-style.tsx` (new)   | `routes/settings.output-style.svelte`  | Output style         |
+| `settings.plugins.tsx` (new)        | `routes/settings.plugins.svelte`       | Plugins              |
+| `settings.skills.tsx` (new)         | `routes/settings.skills.svelte`        | Skills               |
 
 ### 4.1 Store Mapping
 
-| Current (Zustand) | New (Svelte 5 + gRPC) |
-|---|---|
-| `store.ts` (useStore) | `stores/app.svelte.ts` — `$state` rune class |
-| `terminalStateStore.ts` | `stores/terminal.svelte.ts` |
-| `composerDraftStore.ts` | `stores/composer.svelte.ts` |
-| `uiStateStore.ts` | `stores/ui.svelte.ts` |
+| Current (Zustand)       | New (Svelte 5 + gRPC)                        |
+| ----------------------- | -------------------------------------------- |
+| `store.ts` (useStore)   | `stores/app.svelte.ts` — `$state` rune class |
+| `terminalStateStore.ts` | `stores/terminal.svelte.ts`                  |
+| `composerDraftStore.ts` | `stores/composer.svelte.ts`                  |
+| `uiStateStore.ts`       | `stores/ui.svelte.ts`                        |
 
 ---
 
@@ -271,6 +272,7 @@ A tool is a **Wasm module** that:
 3. Returns a JSON result
 
 The Rust backend loads the `.wasm` file at startup (or on-demand) and executes it in a `wasmtime` instance with:
+
 - **No filesystem access** (sandboxed)
 - **No network access** (sandboxed)
 - **Bounded memory** (configurable, default 64MB)
@@ -294,19 +296,20 @@ pub struct Tool {
 
 These are bundled Wasm modules:
 
-| Tool | Purpose | Input Schema |
-|---|---|---|
-| `bash` | Execute shell command | `{ "command": string, "cwd"?: string, "timeout_ms"?: number }` |
-| `read_file` | Read file contents | `{ "path": string, "offset"?: number, "limit"?: number }` |
-| `write_file` | Write file contents | `{ "path": string, "content": string }` |
-| `glob` | List files by pattern | `{ "pattern": string, "cwd"?: string }` |
-| `search` | Grep/search in files | `{ "query": string, "path"?: string, "regex"?: boolean }` |
-| `web_fetch` | Fetch URL content | `{ "url": string }` |
-| `edit_file` | Patch a file | `{ "path": string, "patch": string }` |
+| Tool         | Purpose               | Input Schema                                                   |
+| ------------ | --------------------- | -------------------------------------------------------------- |
+| `bash`       | Execute shell command | `{ "command": string, "cwd"?: string, "timeout_ms"?: number }` |
+| `read_file`  | Read file contents    | `{ "path": string, "offset"?: number, "limit"?: number }`      |
+| `write_file` | Write file contents   | `{ "path": string, "content": string }`                        |
+| `glob`       | List files by pattern | `{ "pattern": string, "cwd"?: string }`                        |
+| `search`     | Grep/search in files  | `{ "query": string, "path"?: string, "regex"?: boolean }`      |
+| `web_fetch`  | Fetch URL content     | `{ "url": string }`                                            |
+| `edit_file`  | Patch a file          | `{ "path": string, "patch": string }`                          |
 
 ### 5.4 Custom Tools
 
 Users create custom tools via the **Tools Settings tab**:
+
 1. Write a Wasm module (any language that compiles to Wasm — Rust, Go, C, etc.)
 2. Import the `.wasm` file via the UI
 3. Define the JSON input schema
@@ -342,6 +345,7 @@ Return result to agent as structured tool_result message
 ### 5.6 Tool Schema Editor (UI)
 
 The **Tools Settings tab** provides:
+
 - List view of all tools (built-in + custom)
 - Add tool: upload `.wasm` + define name/description/schema
 - Edit tool: update schema, toggle active
@@ -403,18 +407,18 @@ service NcCode {
 
 The settings page gets **9 tabs**:
 
-| Tab | Route | Purpose |
-|---|---|---|
-| General | `/settings/general` | Theme, editor, startup |
-| Agents | `/settings/agents` | Provider API keys, endpoints |
-| **Tools** | `/settings/tools` | **Tool CRUD, schema editor, testing** |
-| Commands | `/settings/commands` | Custom slash commands |
-| Hooks | `/settings/hooks` | Pre/post-action hooks |
-| MCP Servers | `/settings/mcp-servers` | MCP server configuration |
-| Memory | `/settings/memory` | Context memory settings |
-| Output Style | `/settings/output-style` | Message formatting |
-| Plugins | `/settings/plugins` | Plugin management |
-| Skills | `/settings/skills` | Agent skills |
+| Tab          | Route                    | Purpose                               |
+| ------------ | ------------------------ | ------------------------------------- |
+| General      | `/settings/general`      | Theme, editor, startup                |
+| Agents       | `/settings/agents`       | Provider API keys, endpoints          |
+| **Tools**    | `/settings/tools`        | **Tool CRUD, schema editor, testing** |
+| Commands     | `/settings/commands`     | Custom slash commands                 |
+| Hooks        | `/settings/hooks`        | Pre/post-action hooks                 |
+| MCP Servers  | `/settings/mcp-servers`  | MCP server configuration              |
+| Memory       | `/settings/memory`       | Context memory settings               |
+| Output Style | `/settings/output-style` | Message formatting                    |
+| Plugins      | `/settings/plugins`      | Plugin management                     |
+| Skills       | `/settings/skills`       | Agent skills                          |
 
 ### 7.1 Tools Tab UI
 
@@ -468,24 +472,28 @@ The settings page gets **9 tabs**:
 ## 8. Implementation Phases
 
 ### Phase 1 — Foundation
+
 - Set up Tauri 2 project with Svelte 5 frontend
 - Rust gRPC server scaffold with all services
 - SQLite database setup (both config + event store)
 - Basic windowing, theme, navigation
 
 ### Phase 2 — Core UI (port from React)
+
 - All route components (chat, settings tabs)
 - All state stores
 - gRPC client in Svelte
 - Terminal component with xterm.js
 
 ### Phase 3 — Backend Core
+
 - Orchestration engine (event sourcing, command dispatch)
 - Terminal manager (PTY)
 - Git manager
 - Settings service
 
 ### Phase 4 — Agent + Provider System
+
 - Provider registry (SQLite CRUD)
 - Model registry
 - Agent service (OpenAI-compatible API calls via HTTP)
@@ -493,12 +501,14 @@ The settings page gets **9 tabs**:
 - Checkpoint store
 
 ### Phase 5 — Tools System
+
 - Wasmtime integration
 - Built-in tools (bash, read_file, write_file, glob, search, web_fetch, edit_file)
 - Tool registry service
 - Tools settings UI (add/edit/delete/test)
 
 ### Phase 6 — Polish
+
 - Settings page (all 9 tabs)
 - Settings persistence
 - Auto-update (Tauri updater)
@@ -605,6 +615,7 @@ nc-code-svelte/
 ### 10.1 Core Principle
 
 Every system component is a **module** with:
+
 - A **versioned interface** (明确了 what it exposes)
 - A **dependency manifest** (明确了 what it requires)
 - An **error catalog** (明确了 all failure modes)
@@ -637,6 +648,7 @@ pub struct ModuleRegistry {
 ```
 
 The registry performs:
+
 - **Dependency validation** at startup (topological sort, cycle detection)
 - **Missing dependency detection** with clear error messages
 - **Version compatibility checks** against declared `supported_versions`
@@ -671,6 +683,7 @@ impl Module for AgentModule {
 ```
 
 **Why this matters**: When a user adds a tool, the system immediately knows:
+
 - Which modules depend on tools (`AgentModule`)
 - Which modules provide tools (`ToolRegistryModule`)
 - The dependency graph is used to validate all additions
@@ -702,6 +715,7 @@ async fn run_module<M: Module>(module: M) {
 ```
 
 **Supervisor** — a dedicated `Supervisor` module watches all other modules:
+
 - If a module panics, it's marked `ModuleStatus::Failed`
 - Other modules that depend on it are notified via event
 - The failed module is restarted with exponential backoff
@@ -824,6 +838,7 @@ The context chain is what enables the **dependency-aware suggestions** — the e
 When a user modifies a configuration, the system traces the dependency graph:
 
 **Example 1 — User adds a custom tool:**
+
 ```
 Validating: new tool "deploy-k8s" (deploy_k8s.wasm)
   ✓ Tool schema valid (JSON Schema passed)
@@ -846,6 +861,7 @@ Validating: new tool "deploy-k8s" (deploy_k8s.wasm)
 ```
 
 **Example 2 — User updates a provider API key:**
+
 ```
 Validating: update API key for "anthropic"
   ✓ API key format valid (sk-ant-...)
@@ -867,6 +883,7 @@ Validating: update API key for "anthropic"
 ```
 
 **Example 3 — User changes a module config key that doesn't exist:**
+
 ```
 ERROR [config] INVALID_CONFIG_KEY
   Module: tool_registry (v2.1.0)
@@ -1106,15 +1123,15 @@ Validating config at $T3CODE_HOME/config.toml...
 
 ### 13.1 Single Source of Truth
 
-| Entity | Single Source | Used By |
-|---|---|---|
-| Error codes | `errcode.rs` | All modules |
-| Module interfaces | `module.rs` trait | Registry + all modules |
-| Provider schemas | `providers.rs` | Agent + Config + UI |
-| Tool schemas | `tools.rs` | ToolRegistry + Agent + UI |
-| Event schemas | `events.rs` | Orchestration + EventStore + Projections |
-| gRPC protobuf | `nc.code.proto` | frontend + backend (generated) |
-| JSON schemas | `schemas/` | Validation everywhere (shared) |
+| Entity            | Single Source     | Used By                                  |
+| ----------------- | ----------------- | ---------------------------------------- |
+| Error codes       | `errcode.rs`      | All modules                              |
+| Module interfaces | `module.rs` trait | Registry + all modules                   |
+| Provider schemas  | `providers.rs`    | Agent + Config + UI                      |
+| Tool schemas      | `tools.rs`        | ToolRegistry + Agent + UI                |
+| Event schemas     | `events.rs`       | Orchestration + EventStore + Projections |
+| gRPC protobuf     | `nc.code.proto`   | frontend + backend (generated)           |
+| JSON schemas      | `schemas/`        | Validation everywhere (shared)           |
 
 ### 13.2 Code Generation
 
@@ -1155,4 +1172,4 @@ pub fn validate_model_params(params: &ModelParams) -> Result<(), ValidationError
 
 ---
 
-*End of design.*
+_End of design._

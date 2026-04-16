@@ -56,13 +56,13 @@ T3 Code automatically detects when Claude Code is configured to use a third-part
 
 **Supported providers:**
 
-| Provider | Env Var | Detection |
-|----------|---------|-----------|
-| OpenRouter | `OPENROUTER_BASE_URL` | Automatic |
-| MiniMax | `MINIMAX_BASE_URL` | Automatic |
-| GLM (Zhipu) | `GLM_BASE_URL` | Automatic |
-| SiliconFlow | `SILICONFLOW_BASE_URL` | Automatic |
-| DeepSeek | `DEEPSEEK_BASE_URL` | Automatic |
+| Provider     | Env Var                                  | Detection |
+| ------------ | ---------------------------------------- | --------- |
+| OpenRouter   | `OPENROUTER_BASE_URL`                    | Automatic |
+| MiniMax      | `MINIMAX_BASE_URL`                       | Automatic |
+| GLM (Zhipu)  | `GLM_BASE_URL`                           | Automatic |
+| SiliconFlow  | `SILICONFLOW_BASE_URL`                   | Automatic |
+| DeepSeek     | `DEEPSEEK_BASE_URL`                      | Automatic |
 | Custom Proxy | `ANTHROPIC_BASE_URL` (non-anthropic URL) | Automatic |
 
 ### Reliable Session Stop

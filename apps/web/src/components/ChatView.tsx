@@ -116,14 +116,14 @@ import {
 } from "~/projectScripts";
 import { SidebarTrigger } from "./ui/sidebar";
 import { newCommandId, newMessageId, newThreadId } from "~/lib/utils";
-import { readNativeApi } from "~/nativeApi";
+import { ensureNativeApi, readNativeApi } from "~/nativeApi";
 import {
   getProviderModelCapabilities,
   getProviderModels,
   resolveSelectableProvider,
 } from "../providerModels";
 import { useSettings } from "../hooks/useSettings";
-import { resolveAppModelSelection } from "../modelSelection";
+import { getCustomModelOptionsByProvider, resolveAppModelSelection } from "../modelSelection";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import {
   type ComposerImageAttachment,
@@ -155,7 +155,9 @@ import { MessagesTimeline } from "./chat/MessagesTimeline";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ContextWindowMeter } from "./chat/ContextWindowMeter";
 import { buildExpandedImagePreview, ExpandedImagePreview } from "./chat/ExpandedImagePreview";
-import { AVAILABLE_PROVIDER_OPTIONS, ProviderModelPicker } from "./chat/ProviderModelPicker";
+import { AVAILABLE_PROVIDER_OPTIONS } from "./chat/ProviderModelPicker";
+import { AgentModelPicker } from "./chat/AgentModelPicker";
+import { useProviderStore } from "../providerStore";
 import { ComposerCommandItem, ComposerCommandMenu } from "./chat/ComposerCommandMenu";
 import { ComposerPendingApprovalActions } from "./chat/ComposerPendingApprovalActions";
 import { CompactComposerControlsMenu } from "./chat/CompactComposerControlsMenu";
@@ -581,6 +583,12 @@ export default function ChatView({ threadId }: ChatViewProps) {
     (store) => store.threadLastVisitedAtById[threadId],
   );
   const settings = useSettings();
+  const providerStoreAgent = useProviderStore((store) => store.currentAgent);
+  const providerStoreModel = useProviderStore((store) => store.currentModel);
+  const setProviderStoreAgent = useProviderStore((store) => store.setAgent);
+  const setProviderStoreModel = useProviderStore((store) => store.setModel);
+  const setCachedProviders = useProviderStore((store) => store.setCachedProviders);
+  const cachedProviders = useProviderStore((store) => store.cachedProviders);
   const setStickyComposerModelSelection = useComposerDraftStore(
     (store) => store.setStickyModelSelection,
   );
@@ -988,11 +996,46 @@ export default function ChatView({ threadId }: ChatViewProps) {
   const threadProvider =
     activeThread?.modelSelection.provider ?? activeProject?.defaultModelSelection?.provider ?? null;
   const hasThreadStarted = threadHasStarted(activeThread);
+  // Provider is "locked" once thread starts — cannot change agents mid-session
+  // But models within the same provider CAN be changed
   const lockedProvider: ProviderKind | null = hasThreadStarted
     ? (sessionProvider ?? threadProvider ?? selectedProviderByThreadId ?? null)
     : null;
   const serverConfig = useServerConfig();
   const providerStatuses = serverConfig?.providers ?? EMPTY_PROVIDERS;
+
+  // Load provider info from native API and cache it for AgentModelPicker
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const api = ensureNativeApi();
+        const providers = await api.provider.listProviders();
+        if (!cancelled) {
+          setCachedProviders(providers);
+        }
+      } catch (err) {
+        console.error("Failed to load provider list for picker:", err);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [setCachedProviders]);
+
+  // Sync provider store agent selection to composer draft
+  // This ensures the selected agent actually gets used when sending
+  useEffect(() => {
+    if (providerStoreAgent && threadId.length > 0) {
+      const currentDraftProvider = composerDraft.activeProvider;
+      if (currentDraftProvider !== providerStoreAgent) {
+        // Update composer draft to match the UI selection
+        setComposerDraftModelSelection(threadId, {
+          provider: providerStoreAgent,
+          model: providerStoreModel || DEFAULT_MODEL_BY_PROVIDER[providerStoreAgent],
+        });
+      }
+    }
+  }, [providerStoreAgent, providerStoreModel, threadId, composerDraft.activeProvider, setComposerDraftModelSelection]);
+
   const unlockedSelectedProvider = resolveSelectableProvider(
     providerStatuses,
     selectedProviderByThreadId ?? threadProvider ?? "codex",
@@ -1402,14 +1445,16 @@ export default function ChatView({ threadId }: ChatViewProps) {
   const keybindings = useServerKeybindings();
   const availableEditors = useServerAvailableEditors();
   const modelOptionsByProvider = useMemo(
-    () => ({
-      codex: providerStatuses.find((provider) => provider.provider === "codex")?.models ?? [],
-      claudeAgent:
-        providerStatuses.find((provider) => provider.provider === "claudeAgent")?.models ?? [],
-    }),
-    [providerStatuses],
+    () =>
+      getCustomModelOptionsByProvider(
+        settings,
+        providerStatuses,
+        selectedProvider,
+        selectedModelForPicker,
+      ),
+    [settings, providerStatuses, selectedProvider, selectedModelForPicker],
   );
-  const selectedModelForPickerWithCustomFallback = useMemo(() => {
+  const _selectedModelForPickerWithCustomFallback = useMemo(() => {
     const currentOptions = modelOptionsByProvider[selectedProvider];
     return currentOptions.some((option) => option.slug === selectedModelForPicker)
       ? selectedModelForPicker
@@ -1417,9 +1462,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
   }, [modelOptionsByProvider, selectedModelForPicker, selectedProvider]);
   const searchableModelOptions = useMemo(
     () =>
-      AVAILABLE_PROVIDER_OPTIONS.filter(
-        (option) => lockedProvider === null || option.value === lockedProvider,
-      ).flatMap((option) =>
+      AVAILABLE_PROVIDER_OPTIONS.flatMap((option) =>
         modelOptionsByProvider[option.value].map(({ slug, name }) => ({
           provider: option.value,
           providerLabel: option.label,
@@ -1430,7 +1473,7 @@ export default function ChatView({ threadId }: ChatViewProps) {
           searchProvider: option.label.toLowerCase(),
         })),
       ),
-    [lockedProvider, modelOptionsByProvider],
+    [modelOptionsByProvider],
   );
   const workspaceEntriesQuery = useQuery(
     projectSearchEntriesQueryOptions({
@@ -2847,6 +2890,18 @@ export default function ChatView({ threadId }: ChatViewProps) {
     e?.preventDefault();
     const api = readNativeApi();
     if (!api || !activeThread || isSendBusy || isConnecting || sendInFlightRef.current) return;
+
+    // Prevent sending on fresh threads if agent/model not selected
+    if (!hasThreadStarted) {
+      if (!providerStoreAgent || !providerStoreModel) {
+        toastManager.add({
+          type: "error",
+          title: "Select agent and model",
+          description: "Please choose an agent and a model before sending a message.",
+        });
+        return;
+      }
+    }
     if (activePendingProgress) {
       onAdvanceActivePendingUserInput();
       return;
@@ -3532,10 +3587,8 @@ export default function ChatView({ threadId }: ChatViewProps) {
   const onProviderModelSelect = useCallback(
     (provider: ProviderKind, model: string) => {
       if (!activeThread) return;
-      if (lockedProvider !== null && provider !== lockedProvider) {
-        scheduleComposerFocus();
-        return;
-      }
+      // Allow changing provider/model even mid-session
+      // The system will handle session switching as needed
       const resolvedProvider = resolveSelectableProvider(providerStatuses, provider);
       const resolvedModel = resolveAppModelSelection(
         resolvedProvider,
@@ -3553,7 +3606,6 @@ export default function ChatView({ threadId }: ChatViewProps) {
     },
     [
       activeThread,
-      lockedProvider,
       scheduleComposerFocus,
       setComposerDraftModelSelection,
       setStickyComposerModelSelection,
@@ -4226,21 +4278,15 @@ export default function ChatView({ threadId }: ChatViewProps) {
                             : "gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:min-w-max sm:overflow-visible",
                         )}
                       >
-                        {/* Provider/model picker */}
-                        <ProviderModelPicker
-                          compact={isComposerFooterCompact}
-                          provider={selectedProvider}
-                          model={selectedModelForPickerWithCustomFallback}
+                        {/* Agent/Model picker */}
+                        <AgentModelPicker
+                          providers={cachedProviders}
+                          currentAgent={providerStoreAgent}
+                          currentModel={providerStoreModel}
                           lockedProvider={lockedProvider}
-                          providers={providerStatuses}
-                          modelOptionsByProvider={modelOptionsByProvider}
-                          {...(composerProviderState.modelPickerIconClassName
-                            ? {
-                                activeProviderIconClassName:
-                                  composerProviderState.modelPickerIconClassName,
-                              }
-                            : {})}
-                          onProviderModelChange={onProviderModelSelect}
+                          compact={isComposerFooterCompact}
+                          onAgentChange={setProviderStoreAgent}
+                          onModelChange={setProviderStoreModel}
                         />
 
                         {isComposerFooterCompact ? (

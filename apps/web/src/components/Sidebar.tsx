@@ -1252,12 +1252,17 @@ export default function Sidebar() {
       }
       if (clicked !== "delete") return;
 
-      const projectThreadIds = threadIdsByProjectId[projectId] ?? [];
-      if (projectThreadIds.length > 0) {
+      // Count non-archived threads (archived threads are hidden in UI)
+      const activeThreadCount = (threadIdsByProjectId[projectId] ?? [])
+        .map((tid) => sidebarThreadsById[tid])
+        .filter((thread): thread is NonNullable<typeof thread> => thread !== undefined)
+        .filter((thread) => thread.archivedAt === null).length;
+
+      if (activeThreadCount > 0) {
         toastManager.add({
           type: "warning",
           title: "Project is not empty",
-          description: "Delete all threads in this project before removing it.",
+          description: "Delete or archive all threads in this project before removing it.",
         });
         return;
       }
@@ -1292,6 +1297,7 @@ export default function Sidebar() {
       copyPathToClipboard,
       getDraftThreadByProjectId,
       projects,
+      sidebarThreadsById,
       threadIdsByProjectId,
     ],
   );

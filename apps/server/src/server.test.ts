@@ -63,6 +63,8 @@ import {
 import { ServerLifecycleEvents, type ServerLifecycleEventsShape } from "./serverLifecycleEvents.ts";
 import { ServerRuntimeStartup, type ServerRuntimeStartupShape } from "./serverRuntimeStartup.ts";
 import { ServerSettingsService, type ServerSettingsShape } from "./serverSettings.ts";
+import { SdkManagerService, type SdkManagerShape } from "./sdkManager.ts";
+import { SdkInstallManager, type SdkInstallManagerShape } from "./sdk/Services/InstallManager.ts";
 import { TerminalManager, type TerminalManagerShape } from "./terminal/Services/Manager.ts";
 import {
   BrowserTraceCollector,
@@ -76,6 +78,7 @@ import {
 import { WorkspaceEntriesLive } from "./workspace/Layers/WorkspaceEntries.ts";
 import { WorkspaceFileSystemLive } from "./workspace/Layers/WorkspaceFileSystem.ts";
 import { WorkspacePathsLive } from "./workspace/Layers/WorkspacePaths.ts";
+import { ProviderConfigService } from "./providerConfig/Services/ProviderConfigService.ts";
 
 const defaultProjectId = ProjectId.makeUnsafe("project-default");
 const defaultThreadId = ThreadId.makeUnsafe("thread-default");
@@ -249,6 +252,8 @@ const buildAppUnderTest = (options?: {
     keybindings?: Partial<KeybindingsShape>;
     providerRegistry?: Partial<ProviderRegistryShape>;
     serverSettings?: Partial<ServerSettingsShape>;
+    sdkManager?: Partial<SdkManagerShape>;
+    sdkInstallManager?: Partial<SdkInstallManagerShape>;
     open?: Partial<OpenShape>;
     gitCore?: Partial<GitCoreShape>;
     gitManager?: Partial<GitManagerShape>;
@@ -321,6 +326,36 @@ const buildAppUnderTest = (options?: {
           updateSettings: () => Effect.succeed(DEFAULT_SERVER_SETTINGS),
           streamChanges: Stream.empty,
           ...options?.layers?.serverSettings,
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(SdkManagerService)({
+          detectAll: Effect.succeed([]),
+          install: () =>
+            Effect.succeed({ sdk: {} as any, success: false, installedPath: null, error: "mock" }),
+          uninstall: () => Effect.succeed({ sdk: {} as any, success: false, error: "mock" }),
+          ...options?.layers?.sdkManager,
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(SdkInstallManager)({
+          start: () => Effect.succeed("mock-install-id"),
+          cancel: () => Effect.succeed(false),
+          getResult: () =>
+            Effect.succeed({
+              installId: "mock-install-id",
+              sdkId: "mock",
+              version: null,
+              status: "completed",
+              progress: 100,
+              output: "",
+              installedPath: null,
+              error: null,
+              startedAt: new Date().toISOString(),
+              completedAt: null,
+            }),
+          subscribe: () => Effect.succeed(() => {}),
+          ...options?.layers?.sdkInstallManager,
         }),
       ),
       Layer.provide(
@@ -443,353 +478,249 @@ const getWsServerUrl = (pathname = "") =>
     return `ws://127.0.0.1:${address.port}${pathname}`;
   });
 
-it.layer(NodeServices.layer)("server router seam", (it) => {
-  it.effect("serves static index content for GET / when staticDir is configured", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const staticDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-router-static-" });
-      const indexPath = path.join(staticDir, "index.html");
-      yield* fileSystem.writeFileString(indexPath, "<html>router-static-ok</html>");
+it.layer(Layer.mergeAll(NodeServices.layer, ProviderConfigService.layerTest()))(
+  "server router seam",
+  (it) => {
+    it.effect("serves static index content for GET / when staticDir is configured", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const staticDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-router-static-",
+        });
+        const indexPath = path.join(staticDir, "index.html");
+        yield* fileSystem.writeFileString(indexPath, "<html>router-static-ok</html>");
 
-      yield* buildAppUnderTest({ config: { staticDir } });
+        yield* buildAppUnderTest({ config: { staticDir } });
 
-      const response = yield* HttpClient.get("/");
-      assert.equal(response.status, 200);
-      assert.include(yield* response.text, "router-static-ok");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        const response = yield* HttpClient.get("/");
+        assert.equal(response.status, 200);
+        assert.include(yield* response.text, "router-static-ok");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-  it.effect("redirects to dev URL when configured", () =>
-    Effect.gen(function* () {
-      yield* buildAppUnderTest({
-        config: { devUrl: new URL("http://127.0.0.1:5173") },
-      });
+    it.effect("redirects to dev URL when configured", () =>
+      Effect.gen(function* () {
+        yield* buildAppUnderTest({
+          config: { devUrl: new URL("http://127.0.0.1:5173") },
+        });
 
-      const url = yield* getHttpServerUrl("/foo/bar");
-      const response = yield* Effect.promise(() => fetch(url, { redirect: "manual" }));
+        const url = yield* getHttpServerUrl("/foo/bar");
+        const response = yield* Effect.promise(() => fetch(url, { redirect: "manual" }));
 
-      assert.equal(response.status, 302);
-      assert.equal(response.headers.get("location"), "http://127.0.0.1:5173/");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        assert.equal(response.status, 302);
+        assert.equal(response.headers.get("location"), "http://127.0.0.1:5173/");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-  it.effect("serves project favicon requests before the dev URL redirect", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const projectDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-router-project-favicon-",
-      });
-      yield* fileSystem.writeFileString(
-        path.join(projectDir, "favicon.svg"),
-        "<svg>router-project-favicon</svg>",
-      );
+    it.effect("serves project favicon requests before the dev URL redirect", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const projectDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-router-project-favicon-",
+        });
+        yield* fileSystem.writeFileString(
+          path.join(projectDir, "favicon.svg"),
+          "<svg>router-project-favicon</svg>",
+        );
 
-      yield* buildAppUnderTest({
-        config: { devUrl: new URL("http://127.0.0.1:5173") },
-      });
+        yield* buildAppUnderTest({
+          config: { devUrl: new URL("http://127.0.0.1:5173") },
+        });
 
-      const response = yield* HttpClient.get(
-        `/api/project-favicon?cwd=${encodeURIComponent(projectDir)}`,
-      );
+        const response = yield* HttpClient.get(
+          `/api/project-favicon?cwd=${encodeURIComponent(projectDir)}`,
+        );
 
-      assert.equal(response.status, 200);
-      assert.equal(yield* response.text, "<svg>router-project-favicon</svg>");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        assert.equal(response.status, 200);
+        assert.equal(yield* response.text, "<svg>router-project-favicon</svg>");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-  it.effect("serves the fallback project favicon when no icon exists", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const projectDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-router-project-favicon-fallback-",
-      });
+    it.effect("serves the fallback project favicon when no icon exists", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const projectDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-router-project-favicon-fallback-",
+        });
 
-      yield* buildAppUnderTest({
-        config: { devUrl: new URL("http://127.0.0.1:5173") },
-      });
+        yield* buildAppUnderTest({
+          config: { devUrl: new URL("http://127.0.0.1:5173") },
+        });
 
-      const response = yield* HttpClient.get(
-        `/api/project-favicon?cwd=${encodeURIComponent(projectDir)}`,
-      );
+        const response = yield* HttpClient.get(
+          `/api/project-favicon?cwd=${encodeURIComponent(projectDir)}`,
+        );
 
-      assert.equal(response.status, 200);
-      assert.include(yield* response.text, 'data-fallback="project-favicon"');
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        assert.equal(response.status, 200);
+        assert.include(yield* response.text, 'data-fallback="project-favicon"');
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-  it.effect("serves attachment files from state dir", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const attachmentId = "thread-11111111-1111-4111-8111-111111111111";
+    it.effect("serves attachment files from state dir", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const attachmentId = "thread-11111111-1111-4111-8111-111111111111";
 
-      const config = yield* buildAppUnderTest();
-      const attachmentPath = resolveAttachmentRelativePath({
-        attachmentsDir: config.attachmentsDir,
-        relativePath: `${attachmentId}.bin`,
-      });
-      assert.isNotNull(attachmentPath, "Attachment path should be resolvable");
+        const config = yield* buildAppUnderTest();
+        const attachmentPath = resolveAttachmentRelativePath({
+          attachmentsDir: config.attachmentsDir,
+          relativePath: `${attachmentId}.bin`,
+        });
+        assert.isNotNull(attachmentPath, "Attachment path should be resolvable");
 
-      yield* fileSystem.makeDirectory(path.dirname(attachmentPath), { recursive: true });
-      yield* fileSystem.writeFileString(attachmentPath, "attachment-ok");
+        yield* fileSystem.makeDirectory(path.dirname(attachmentPath), { recursive: true });
+        yield* fileSystem.writeFileString(attachmentPath, "attachment-ok");
 
-      const response = yield* HttpClient.get(`/attachments/${attachmentId}`);
-      assert.equal(response.status, 200);
-      assert.equal(yield* response.text, "attachment-ok");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        const response = yield* HttpClient.get(`/attachments/${attachmentId}`);
+        assert.equal(response.status, 200);
+        assert.equal(yield* response.text, "attachment-ok");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-  it.effect("serves attachment files for URL-encoded paths", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
+    it.effect("serves attachment files for URL-encoded paths", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
 
-      const config = yield* buildAppUnderTest();
-      const attachmentPath = resolveAttachmentRelativePath({
-        attachmentsDir: config.attachmentsDir,
-        relativePath: "thread%20folder/message%20folder/file%20name.png",
-      });
-      assert.isNotNull(attachmentPath, "Attachment path should be resolvable");
+        const config = yield* buildAppUnderTest();
+        const attachmentPath = resolveAttachmentRelativePath({
+          attachmentsDir: config.attachmentsDir,
+          relativePath: "thread%20folder/message%20folder/file%20name.png",
+        });
+        assert.isNotNull(attachmentPath, "Attachment path should be resolvable");
 
-      yield* fileSystem.makeDirectory(path.dirname(attachmentPath), { recursive: true });
-      yield* fileSystem.writeFileString(attachmentPath, "attachment-encoded-ok");
+        yield* fileSystem.makeDirectory(path.dirname(attachmentPath), { recursive: true });
+        yield* fileSystem.writeFileString(attachmentPath, "attachment-encoded-ok");
 
-      const response = yield* HttpClient.get(
-        "/attachments/thread%20folder/message%20folder/file%20name.png",
-      );
-      assert.equal(response.status, 200);
-      assert.equal(yield* response.text, "attachment-encoded-ok");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        const response = yield* HttpClient.get(
+          "/attachments/thread%20folder/message%20folder/file%20name.png",
+        );
+        assert.equal(response.status, 200);
+        assert.equal(yield* response.text, "attachment-encoded-ok");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-  it.effect("proxies browser OTLP trace exports through the server", () =>
-    Effect.gen(function* () {
-      const upstreamRequests: Array<{
-        readonly body: string;
-        readonly contentType: string | null;
-      }> = [];
-      const localTraceRecords: Array<unknown> = [];
-      const payload = {
-        resourceSpans: [
-          {
-            resource: {
-              attributes: [
-                {
-                  key: "service.name",
-                  value: { stringValue: "t3-web" },
-                },
-              ],
-            },
-            scopeSpans: [
-              {
-                scope: {
-                  name: "effect",
-                  version: "4.0.0-beta.43",
-                },
-                spans: [
+    it.effect("proxies browser OTLP trace exports through the server", () =>
+      Effect.gen(function* () {
+        const upstreamRequests: Array<{
+          readonly body: string;
+          readonly contentType: string | null;
+        }> = [];
+        const localTraceRecords: Array<unknown> = [];
+        const payload = {
+          resourceSpans: [
+            {
+              resource: {
+                attributes: [
                   {
-                    traceId: "11111111111111111111111111111111",
-                    spanId: "2222222222222222",
-                    parentSpanId: "3333333333333333",
-                    name: "RpcClient.server.getSettings",
-                    kind: 3,
-                    startTimeUnixNano: "1000000",
-                    endTimeUnixNano: "2000000",
-                    attributes: [
-                      {
-                        key: "rpc.method",
-                        value: { stringValue: "server.getSettings" },
-                      },
-                    ],
-                    events: [
-                      {
-                        name: "http.request",
-                        timeUnixNano: "1500000",
-                        attributes: [
-                          {
-                            key: "http.status_code",
-                            value: { intValue: "200" },
-                          },
-                        ],
-                      },
-                    ],
-                    links: [],
-                    status: {
-                      code: "STATUS_CODE_OK",
-                    },
-                    flags: 1,
+                    key: "service.name",
+                    value: { stringValue: "t3-web" },
                   },
                 ],
               },
-            ],
-          },
-        ],
-      };
-
-      const collector = yield* Effect.acquireRelease(
-        Effect.promise(async () => {
-          const NodeHttp = await import("node:http");
-
-          return await new Promise<{
-            readonly close: () => Promise<void>;
-            readonly url: string;
-          }>((resolve, reject) => {
-            const server = NodeHttp.createServer((request, response) => {
-              const chunks: Buffer[] = [];
-              request.on("data", (chunk) => {
-                chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-              });
-              request.on("end", () => {
-                upstreamRequests.push({
-                  body: Buffer.concat(chunks).toString("utf8"),
-                  contentType: request.headers["content-type"] ?? null,
-                });
-                response.statusCode = 204;
-                response.end();
-              });
-            });
-
-            server.on("error", reject);
-            server.listen(0, "127.0.0.1", () => {
-              const address = server.address();
-              if (!address || typeof address === "string") {
-                reject(new Error("Expected TCP collector address"));
-                return;
-              }
-
-              resolve({
-                url: `http://127.0.0.1:${address.port}/v1/traces`,
-                close: () =>
-                  new Promise<void>((resolveClose, rejectClose) => {
-                    server.close((error) => {
-                      if (error) {
-                        rejectClose(error);
-                        return;
-                      }
-                      resolveClose();
-                    });
-                  }),
-              });
-            });
-          });
-        }),
-        ({ close }) => Effect.promise(close),
-      );
-
-      yield* buildAppUnderTest({
-        config: {
-          otlpTracesUrl: collector.url,
-        },
-        layers: {
-          browserTraceCollector: {
-            record: (records) =>
-              Effect.sync(() => {
-                localTraceRecords.push(...records);
-              }),
-          },
-        },
-      });
-
-      const response = yield* HttpClient.post("/api/observability/v1/traces", {
-        headers: {
-          "content-type": "application/json",
-          origin: "http://localhost:5733",
-        },
-        body: HttpBody.text(JSON.stringify(payload), "application/json"),
-      });
-
-      assert.equal(response.status, 204);
-      assert.equal(response.headers["access-control-allow-origin"], "*");
-      assert.deepEqual(localTraceRecords, [
-        {
-          type: "otlp-span",
-          name: "RpcClient.server.getSettings",
-          traceId: "11111111111111111111111111111111",
-          spanId: "2222222222222222",
-          parentSpanId: "3333333333333333",
-          sampled: true,
-          kind: "client",
-          startTimeUnixNano: "1000000",
-          endTimeUnixNano: "2000000",
-          durationMs: 1,
-          attributes: {
-            "rpc.method": "server.getSettings",
-          },
-          resourceAttributes: {
-            "service.name": "t3-web",
-          },
-          scope: {
-            name: "effect",
-            version: "4.0.0-beta.43",
-            attributes: {},
-          },
-          events: [
-            {
-              name: "http.request",
-              timeUnixNano: "1500000",
-              attributes: {
-                "http.status_code": "200",
-              },
+              scopeSpans: [
+                {
+                  scope: {
+                    name: "effect",
+                    version: "4.0.0-beta.43",
+                  },
+                  spans: [
+                    {
+                      traceId: "11111111111111111111111111111111",
+                      spanId: "2222222222222222",
+                      parentSpanId: "3333333333333333",
+                      name: "RpcClient.server.getSettings",
+                      kind: 3,
+                      startTimeUnixNano: "1000000",
+                      endTimeUnixNano: "2000000",
+                      attributes: [
+                        {
+                          key: "rpc.method",
+                          value: { stringValue: "server.getSettings" },
+                        },
+                      ],
+                      events: [
+                        {
+                          name: "http.request",
+                          timeUnixNano: "1500000",
+                          attributes: [
+                            {
+                              key: "http.status_code",
+                              value: { intValue: "200" },
+                            },
+                          ],
+                        },
+                      ],
+                      links: [],
+                      status: {
+                        code: "STATUS_CODE_OK",
+                      },
+                      flags: 1,
+                    },
+                  ],
+                },
+              ],
             },
           ],
-          links: [],
-          status: {
-            code: "STATUS_CODE_OK",
-          },
-        },
-      ]);
-      assert.deepEqual(upstreamRequests, [
-        {
-          body: JSON.stringify(payload),
-          contentType: "application/json",
-        },
-      ]);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        };
 
-  it.effect("responds to browser OTLP trace preflight requests with CORS headers", () =>
-    Effect.gen(function* () {
-      yield* buildAppUnderTest();
+        const collector = yield* Effect.acquireRelease(
+          Effect.promise(async () => {
+            const NodeHttp = await import("node:http");
 
-      const url = yield* getHttpServerUrl("/api/observability/v1/traces");
-      const response = yield* Effect.promise(() =>
-        fetch(url, {
-          method: "OPTIONS",
-          headers: {
-            origin: "http://localhost:5733",
-            "access-control-request-method": "POST",
-            "access-control-request-headers": "content-type",
-          },
-        }),
-      );
+            return await new Promise<{
+              readonly close: () => Promise<void>;
+              readonly url: string;
+            }>((resolve, reject) => {
+              const server = NodeHttp.createServer((request, response) => {
+                const chunks: Buffer[] = [];
+                request.on("data", (chunk) => {
+                  chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+                });
+                request.on("end", () => {
+                  upstreamRequests.push({
+                    body: Buffer.concat(chunks).toString("utf8"),
+                    contentType: request.headers["content-type"] ?? null,
+                  });
+                  response.statusCode = 204;
+                  response.end();
+                });
+              });
 
-      assert.equal(response.status, 204);
-      assert.equal(response.headers.get("access-control-allow-origin"), "*");
-      assert.equal(response.headers.get("access-control-allow-methods"), "POST, OPTIONS");
-      assert.equal(response.headers.get("access-control-allow-headers"), "content-type");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+              server.on("error", reject);
+              server.listen(0, "127.0.0.1", () => {
+                const address = server.address();
+                if (!address || typeof address === "string") {
+                  reject(new Error("Expected TCP collector address"));
+                  return;
+                }
 
-  it.effect(
-    "stores browser OTLP trace exports locally when no upstream collector is configured",
-    () =>
-      Effect.gen(function* () {
-        const localTraceRecords: Array<unknown> = [];
-        const payload = yield* makeBrowserOtlpPayload("client.test");
-        const resourceSpan = payload.resourceSpans[0];
-        const scopeSpan = resourceSpan?.scopeSpans[0];
-        const span = scopeSpan?.spans[0];
-
-        assert.notEqual(resourceSpan, undefined);
-        assert.notEqual(scopeSpan, undefined);
-        assert.notEqual(span, undefined);
-        if (!resourceSpan || !scopeSpan || !span) {
-          return;
-        }
+                resolve({
+                  url: `http://127.0.0.1:${address.port}/v1/traces`,
+                  close: () =>
+                    new Promise<void>((resolveClose, rejectClose) => {
+                      server.close((error) => {
+                        if (error) {
+                          rejectClose(error);
+                          return;
+                        }
+                        resolveClose();
+                      });
+                    }),
+                });
+              });
+            });
+          }),
+          ({ close }) => Effect.promise(close),
+        );
 
         yield* buildAppUnderTest({
+          config: {
+            otlpTracesUrl: collector.url,
+          },
           layers: {
             browserTraceCollector: {
               record: (records) =>
@@ -803,281 +734,288 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         const response = yield* HttpClient.post("/api/observability/v1/traces", {
           headers: {
             "content-type": "application/json",
+            origin: "http://localhost:5733",
           },
           body: HttpBody.text(JSON.stringify(payload), "application/json"),
         });
 
         assert.equal(response.status, 204);
-        assert.equal(localTraceRecords.length, 1);
-        const record = localTraceRecords[0] as {
-          readonly type: string;
-          readonly name: string;
-          readonly traceId: string;
-          readonly spanId: string;
-          readonly kind: string;
-          readonly attributes: Readonly<Record<string, unknown>>;
-          readonly events: ReadonlyArray<unknown>;
-          readonly links: ReadonlyArray<unknown>;
-          readonly scope: {
-            readonly name?: string;
-            readonly attributes: Readonly<Record<string, unknown>>;
-          };
-          readonly resourceAttributes: Readonly<Record<string, unknown>>;
-          readonly status?: {
-            readonly code?: string;
-          };
-        };
-
-        assert.equal(record.type, "otlp-span");
-        assert.equal(record.name, span.name);
-        assert.equal(record.traceId, span.traceId);
-        assert.equal(record.spanId, span.spanId);
-        assert.equal(record.kind, "internal");
-        assert.deepEqual(record.attributes, {});
-        assert.deepEqual(record.events, []);
-        assert.deepEqual(record.links, []);
-        assert.equal(record.scope.name, scopeSpan.scope.name);
-        assert.deepEqual(record.scope.attributes, {});
-        assert.equal(record.resourceAttributes["service.name"], "t3-web");
-        assert.equal(record.status?.code, String(span.status.code));
-      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("returns 404 for missing attachment id lookups", () =>
-    Effect.gen(function* () {
-      yield* buildAppUnderTest();
-
-      const response = yield* HttpClient.get(
-        "/attachments/missing-11111111-1111-4111-8111-111111111111",
-      );
-      assert.equal(response.status, 404);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc server.upsertKeybinding", () =>
-    Effect.gen(function* () {
-      const rule: KeybindingRule = {
-        command: "terminal.toggle",
-        key: "ctrl+k",
-      };
-      const resolved: ResolvedKeybindingRule = {
-        command: "terminal.toggle",
-        shortcut: {
-          key: "k",
-          metaKey: false,
-          ctrlKey: true,
-          shiftKey: false,
-          altKey: false,
-          modKey: true,
-        },
-      };
-
-      yield* buildAppUnderTest({
-        layers: {
-          keybindings: {
-            upsertKeybindingRule: () => Effect.succeed([resolved]),
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const response = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) => client[WS_METHODS.serverUpsertKeybinding](rule)),
-      );
-
-      assert.deepEqual(response.issues, []);
-      assert.deepEqual(response.keybindings, [resolved]);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("rejects websocket rpc handshake when auth token is missing", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-auth-required-" });
-      yield* fs.writeFileString(
-        path.join(workspaceDir, "needle-file.ts"),
-        "export const needle = 1;",
-      );
-
-      yield* buildAppUnderTest({
-        config: {
-          authToken: "secret-token",
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const result = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.projectsSearchEntries]({
-            cwd: workspaceDir,
-            query: "needle",
-            limit: 10,
-          }),
-        ).pipe(Effect.result),
-      );
-
-      assertTrue(result._tag === "Failure");
-      assertInclude(String(result.failure), "SocketOpenError");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("accepts websocket rpc handshake when auth token is provided", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-auth-ok-" });
-      yield* fs.writeFileString(
-        path.join(workspaceDir, "needle-file.ts"),
-        "export const needle = 1;",
-      );
-
-      yield* buildAppUnderTest({
-        config: {
-          authToken: "secret-token",
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws?token=secret-token");
-      const response = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.projectsSearchEntries]({
-            cwd: workspaceDir,
-            query: "needle",
-            limit: 10,
-          }),
-        ),
-      );
-
-      assert.isAtLeast(response.entries.length, 1);
-      assert.equal(response.truncated, false);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc subscribeServerConfig streams snapshot then update", () =>
-    Effect.gen(function* () {
-      const providers = [] as const;
-      const changeEvent = {
-        keybindings: [],
-        issues: [],
-      } as const;
-
-      yield* buildAppUnderTest({
-        config: {
-          otlpTracesUrl: "http://localhost:4318/v1/traces",
-          otlpMetricsUrl: "http://localhost:4318/v1/metrics",
-        },
-        layers: {
-          keybindings: {
-            loadConfigState: Effect.succeed({
-              keybindings: [],
-              issues: [],
-            }),
-            streamChanges: Stream.succeed(changeEvent),
-          },
-          providerRegistry: {
-            getProviders: Effect.succeed(providers),
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const events = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.subscribeServerConfig]({}).pipe(Stream.take(2), Stream.runCollect),
-        ),
-      );
-
-      const [first, second] = Array.from(events);
-      assert.equal(first?.type, "snapshot");
-      if (first?.type === "snapshot") {
-        assert.equal(first.version, 1);
-        assert.deepEqual(first.config.keybindings, []);
-        assert.deepEqual(first.config.issues, []);
-        assert.deepEqual(first.config.providers, providers);
-        assert.equal(first.config.observability.logsDirectoryPath.endsWith("/logs"), true);
-        assert.equal(first.config.observability.localTracingEnabled, true);
-        assert.equal(first.config.observability.otlpTracesUrl, "http://localhost:4318/v1/traces");
-        assert.equal(first.config.observability.otlpTracesEnabled, true);
-        assert.equal(first.config.observability.otlpMetricsUrl, "http://localhost:4318/v1/metrics");
-        assert.equal(first.config.observability.otlpMetricsEnabled, true);
-        assert.deepEqual(first.config.settings, DEFAULT_SERVER_SETTINGS);
-      }
-      assert.deepEqual(second, {
-        version: 1,
-        type: "keybindingsUpdated",
-        payload: { issues: [] },
-      });
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc subscribeServerConfig emits provider status updates", () =>
-    Effect.gen(function* () {
-      const providers = [] as const;
-
-      yield* buildAppUnderTest({
-        layers: {
-          keybindings: {
-            loadConfigState: Effect.succeed({
-              keybindings: [],
-              issues: [],
-            }),
-            streamChanges: Stream.empty,
-          },
-          providerRegistry: {
-            getProviders: Effect.succeed([]),
-            streamChanges: Stream.succeed(providers),
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const events = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.subscribeServerConfig]({}).pipe(Stream.take(2), Stream.runCollect),
-        ),
-      );
-
-      const [first, second] = Array.from(events);
-      assert.equal(first?.type, "snapshot");
-      assert.deepEqual(second, {
-        version: 1,
-        type: "providerStatuses",
-        payload: { providers },
-      });
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect(
-    "routes websocket rpc subscribeServerLifecycle replays snapshot and streams updates",
-    () =>
-      Effect.gen(function* () {
-        const lifecycleEvents = [
+        assert.equal(response.headers["access-control-allow-origin"], "*");
+        assert.deepEqual(localTraceRecords, [
           {
-            version: 1 as const,
-            sequence: 1,
-            type: "welcome" as const,
-            payload: {
-              cwd: "/tmp/project",
-              projectName: "project",
+            type: "otlp-span",
+            name: "RpcClient.server.getSettings",
+            traceId: "11111111111111111111111111111111",
+            spanId: "2222222222222222",
+            parentSpanId: "3333333333333333",
+            sampled: true,
+            kind: "client",
+            startTimeUnixNano: "1000000",
+            endTimeUnixNano: "2000000",
+            durationMs: 1,
+            attributes: {
+              "rpc.method": "server.getSettings",
+            },
+            resourceAttributes: {
+              "service.name": "t3-web",
+            },
+            scope: {
+              name: "effect",
+              version: "4.0.0-beta.43",
+              attributes: {},
+            },
+            events: [
+              {
+                name: "http.request",
+                timeUnixNano: "1500000",
+                attributes: {
+                  "http.status_code": "200",
+                },
+              },
+            ],
+            links: [],
+            status: {
+              code: "STATUS_CODE_OK",
             },
           },
-        ] as const;
-        const liveEvents = Stream.make({
-          version: 1 as const,
-          sequence: 2,
-          type: "ready" as const,
-          payload: { at: new Date().toISOString() },
-        });
+        ]);
+        assert.deepEqual(upstreamRequests, [
+          {
+            body: JSON.stringify(payload),
+            contentType: "application/json",
+          },
+        ]);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("responds to browser OTLP trace preflight requests with CORS headers", () =>
+      Effect.gen(function* () {
+        yield* buildAppUnderTest();
+
+        const url = yield* getHttpServerUrl("/api/observability/v1/traces");
+        const response = yield* Effect.promise(() =>
+          fetch(url, {
+            method: "OPTIONS",
+            headers: {
+              origin: "http://localhost:5733",
+              "access-control-request-method": "POST",
+              "access-control-request-headers": "content-type",
+            },
+          }),
+        );
+
+        assert.equal(response.status, 204);
+        assert.equal(response.headers.get("access-control-allow-origin"), "*");
+        assert.equal(response.headers.get("access-control-allow-methods"), "POST, OPTIONS");
+        assert.equal(response.headers.get("access-control-allow-headers"), "content-type");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect(
+      "stores browser OTLP trace exports locally when no upstream collector is configured",
+      () =>
+        Effect.gen(function* () {
+          const localTraceRecords: Array<unknown> = [];
+          const payload = yield* makeBrowserOtlpPayload("client.test");
+          const resourceSpan = payload.resourceSpans[0];
+          const scopeSpan = resourceSpan?.scopeSpans[0];
+          const span = scopeSpan?.spans[0];
+
+          assert.notEqual(resourceSpan, undefined);
+          assert.notEqual(scopeSpan, undefined);
+          assert.notEqual(span, undefined);
+          if (!resourceSpan || !scopeSpan || !span) {
+            return;
+          }
+
+          yield* buildAppUnderTest({
+            layers: {
+              browserTraceCollector: {
+                record: (records) =>
+                  Effect.sync(() => {
+                    localTraceRecords.push(...records);
+                  }),
+              },
+            },
+          });
+
+          const response = yield* HttpClient.post("/api/observability/v1/traces", {
+            headers: {
+              "content-type": "application/json",
+            },
+            body: HttpBody.text(JSON.stringify(payload), "application/json"),
+          });
+
+          assert.equal(response.status, 204);
+          assert.equal(localTraceRecords.length, 1);
+          const record = localTraceRecords[0] as {
+            readonly type: string;
+            readonly name: string;
+            readonly traceId: string;
+            readonly spanId: string;
+            readonly kind: string;
+            readonly attributes: Readonly<Record<string, unknown>>;
+            readonly events: ReadonlyArray<unknown>;
+            readonly links: ReadonlyArray<unknown>;
+            readonly scope: {
+              readonly name?: string;
+              readonly attributes: Readonly<Record<string, unknown>>;
+            };
+            readonly resourceAttributes: Readonly<Record<string, unknown>>;
+            readonly status?: {
+              readonly code?: string;
+            };
+          };
+
+          assert.equal(record.type, "otlp-span");
+          assert.equal(record.name, span.name);
+          assert.equal(record.traceId, span.traceId);
+          assert.equal(record.spanId, span.spanId);
+          assert.equal(record.kind, "internal");
+          assert.deepEqual(record.attributes, {});
+          assert.deepEqual(record.events, []);
+          assert.deepEqual(record.links, []);
+          assert.equal(record.scope.name, scopeSpan.scope.name);
+          assert.deepEqual(record.scope.attributes, {});
+          assert.equal(record.resourceAttributes["service.name"], "t3-web");
+          assert.equal(record.status?.code, String(span.status.code));
+        }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("returns 404 for missing attachment id lookups", () =>
+      Effect.gen(function* () {
+        yield* buildAppUnderTest();
+
+        const response = yield* HttpClient.get(
+          "/attachments/missing-11111111-1111-4111-8111-111111111111",
+        );
+        assert.equal(response.status, 404);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc server.upsertKeybinding", () =>
+      Effect.gen(function* () {
+        const rule: KeybindingRule = {
+          command: "terminal.toggle",
+          key: "ctrl+k",
+        };
+        const resolved: ResolvedKeybindingRule = {
+          command: "terminal.toggle",
+          shortcut: {
+            key: "k",
+            metaKey: false,
+            ctrlKey: true,
+            shiftKey: false,
+            altKey: false,
+            modKey: true,
+          },
+        };
 
         yield* buildAppUnderTest({
           layers: {
-            serverLifecycleEvents: {
-              snapshot: Effect.succeed({
-                sequence: 1,
-                events: lifecycleEvents,
+            keybindings: {
+              upsertKeybindingRule: () => Effect.succeed([resolved]),
+            },
+          },
+        });
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const response = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) => client[WS_METHODS.serverUpsertKeybinding](rule)),
+        );
+
+        assert.deepEqual(response.issues, []);
+        assert.deepEqual(response.keybindings, [resolved]);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("rejects websocket rpc handshake when auth token is missing", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-auth-required-" });
+        yield* fs.writeFileString(
+          path.join(workspaceDir, "needle-file.ts"),
+          "export const needle = 1;",
+        );
+
+        yield* buildAppUnderTest({
+          config: {
+            authToken: "secret-token",
+          },
+        });
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const result = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.projectsSearchEntries]({
+              cwd: workspaceDir,
+              query: "needle",
+              limit: 10,
+            }),
+          ).pipe(Effect.result),
+        );
+
+        assertTrue(result._tag === "Failure");
+        assertInclude(String(result.failure), "SocketOpenError");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("accepts websocket rpc handshake when auth token is provided", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-auth-ok-" });
+        yield* fs.writeFileString(
+          path.join(workspaceDir, "needle-file.ts"),
+          "export const needle = 1;",
+        );
+
+        yield* buildAppUnderTest({
+          config: {
+            authToken: "secret-token",
+          },
+        });
+
+        const wsUrl = yield* getWsServerUrl("/ws?token=secret-token");
+        const response = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.projectsSearchEntries]({
+              cwd: workspaceDir,
+              query: "needle",
+              limit: 10,
+            }),
+          ),
+        );
+
+        assert.isAtLeast(response.entries.length, 1);
+        assert.equal(response.truncated, false);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc subscribeServerConfig streams snapshot then update", () =>
+      Effect.gen(function* () {
+        const providers = [] as const;
+        const changeEvent = {
+          keybindings: [],
+          issues: [],
+        } as const;
+
+        yield* buildAppUnderTest({
+          config: {
+            otlpTracesUrl: "http://localhost:4318/v1/traces",
+            otlpMetricsUrl: "http://localhost:4318/v1/metrics",
+          },
+          layers: {
+            keybindings: {
+              loadConfigState: Effect.succeed({
+                keybindings: [],
+                issues: [],
               }),
-              stream: liveEvents,
+              streamChanges: Stream.succeed(changeEvent),
+            },
+            providerRegistry: {
+              getProviders: Effect.succeed(providers),
             },
           },
         });
@@ -1085,592 +1023,824 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         const wsUrl = yield* getWsServerUrl("/ws");
         const events = yield* Effect.scoped(
           withWsRpcClient(wsUrl, (client) =>
-            client[WS_METHODS.subscribeServerLifecycle]({}).pipe(Stream.take(2), Stream.runCollect),
+            client[WS_METHODS.subscribeServerConfig]({}).pipe(Stream.take(2), Stream.runCollect),
           ),
         );
 
         const [first, second] = Array.from(events);
-        assert.equal(first?.type, "welcome");
-        assert.equal(first?.sequence, 1);
-        assert.equal(second?.type, "ready");
-        assert.equal(second?.sequence, 2);
+        assert.equal(first?.type, "snapshot");
+        if (first?.type === "snapshot") {
+          assert.equal(first.version, 1);
+          assert.deepEqual(first.config.keybindings, []);
+          assert.deepEqual(first.config.issues, []);
+          assert.deepEqual(first.config.providers, providers);
+          assert.equal(first.config.observability.logsDirectoryPath.endsWith("/logs"), true);
+          assert.equal(first.config.observability.localTracingEnabled, true);
+          assert.equal(first.config.observability.otlpTracesUrl, "http://localhost:4318/v1/traces");
+          assert.equal(first.config.observability.otlpTracesEnabled, true);
+          assert.equal(
+            first.config.observability.otlpMetricsUrl,
+            "http://localhost:4318/v1/metrics",
+          );
+          assert.equal(first.config.observability.otlpMetricsEnabled, true);
+          assert.deepEqual(first.config.settings, DEFAULT_SERVER_SETTINGS);
+        }
+        assert.deepEqual(second, {
+          version: 1,
+          type: "keybindingsUpdated",
+          payload: { issues: [] },
+        });
       }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+    );
 
-  it.effect("routes websocket rpc projects.searchEntries", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-project-search-" });
-      yield* fs.writeFileString(
-        path.join(workspaceDir, "needle-file.ts"),
-        "export const needle = 1;",
-      );
+    it.effect("routes websocket rpc subscribeServerConfig emits provider status updates", () =>
+      Effect.gen(function* () {
+        const providers = [] as const;
 
-      yield* buildAppUnderTest();
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const response = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.projectsSearchEntries]({
-            cwd: workspaceDir,
-            query: "needle",
-            limit: 10,
-          }),
-        ),
-      );
-
-      assert.isAtLeast(response.entries.length, 1);
-      assert.isTrue(response.entries.some((entry) => entry.path === "needle-file.ts"));
-      assert.equal(response.truncated, false);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc projects.searchEntries errors", () =>
-    Effect.gen(function* () {
-      yield* buildAppUnderTest();
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const result = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.projectsSearchEntries]({
-            cwd: "/definitely/not/a/real/workspace/path",
-            query: "needle",
-            limit: 10,
-          }),
-        ).pipe(Effect.result),
-      );
-
-      assertTrue(result._tag === "Failure");
-      assertTrue(result.failure._tag === "ProjectSearchEntriesError");
-      assertInclude(
-        result.failure.message,
-        "Workspace root does not exist: /definitely/not/a/real/workspace/path",
-      );
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc projects.writeFile", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-project-write-" });
-
-      yield* buildAppUnderTest();
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const response = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.projectsWriteFile]({
-            cwd: workspaceDir,
-            relativePath: "nested/created.txt",
-            contents: "written-by-rpc",
-          }),
-        ),
-      );
-
-      assert.equal(response.relativePath, "nested/created.txt");
-      const persisted = yield* fs.readFileString(path.join(workspaceDir, "nested", "created.txt"));
-      assert.equal(persisted, "written-by-rpc");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc projects.writeFile errors", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-project-write-" });
-
-      yield* buildAppUnderTest();
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const result = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.projectsWriteFile]({
-            cwd: workspaceDir,
-            relativePath: "../escape.txt",
-            contents: "nope",
-          }),
-        ).pipe(Effect.result),
-      );
-
-      assertTrue(result._tag === "Failure");
-      assertTrue(result.failure._tag === "ProjectWriteFileError");
-      assert.equal(
-        result.failure.message,
-        "Workspace file path must stay within the project root.",
-      );
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc shell.openInEditor", () =>
-    Effect.gen(function* () {
-      let openedInput: { cwd: string; editor: EditorId } | null = null;
-      yield* buildAppUnderTest({
-        layers: {
-          open: {
-            openInEditor: (input) =>
-              Effect.sync(() => {
-                openedInput = input;
+        yield* buildAppUnderTest({
+          layers: {
+            keybindings: {
+              loadConfigState: Effect.succeed({
+                keybindings: [],
+                issues: [],
               }),
+              streamChanges: Stream.empty,
+            },
+            providerRegistry: {
+              getProviders: Effect.succeed([]),
+              streamChanges: Stream.succeed(providers),
+            },
           },
-        },
-      });
+        });
 
-      const wsUrl = yield* getWsServerUrl("/ws");
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.shellOpenInEditor]({
-            cwd: "/tmp/project",
-            editor: "cursor",
-          }),
-        ),
-      );
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const events = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.subscribeServerConfig]({}).pipe(Stream.take(2), Stream.runCollect),
+          ),
+        );
 
-      assert.deepEqual(openedInput, { cwd: "/tmp/project", editor: "cursor" });
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        const [first, second] = Array.from(events);
+        assert.equal(first?.type, "snapshot");
+        assert.deepEqual(second, {
+          version: 1,
+          type: "providerStatuses",
+          payload: { providers },
+        });
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-  it.effect("routes websocket rpc shell.openInEditor errors", () =>
-    Effect.gen(function* () {
-      const openError = new OpenError({ message: "Editor command not found: cursor" });
-      yield* buildAppUnderTest({
-        layers: {
-          open: {
-            openInEditor: () => Effect.fail(openError),
+    it.effect(
+      "routes websocket rpc subscribeServerLifecycle replays snapshot and streams updates",
+      () =>
+        Effect.gen(function* () {
+          const lifecycleEvents = [
+            {
+              version: 1 as const,
+              sequence: 1,
+              type: "welcome" as const,
+              payload: {
+                cwd: "/tmp/project",
+                projectName: "project",
+              },
+            },
+          ] as const;
+          const liveEvents = Stream.make({
+            version: 1 as const,
+            sequence: 2,
+            type: "ready" as const,
+            payload: { at: new Date().toISOString() },
+          });
+
+          yield* buildAppUnderTest({
+            layers: {
+              serverLifecycleEvents: {
+                snapshot: Effect.succeed({
+                  sequence: 1,
+                  events: lifecycleEvents,
+                }),
+                stream: liveEvents,
+              },
+            },
+          });
+
+          const wsUrl = yield* getWsServerUrl("/ws");
+          const events = yield* Effect.scoped(
+            withWsRpcClient(wsUrl, (client) =>
+              client[WS_METHODS.subscribeServerLifecycle]({}).pipe(
+                Stream.take(2),
+                Stream.runCollect,
+              ),
+            ),
+          );
+
+          const [first, second] = Array.from(events);
+          assert.equal(first?.type, "welcome");
+          assert.equal(first?.sequence, 1);
+          assert.equal(second?.type, "ready");
+          assert.equal(second?.sequence, 2);
+        }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc projects.searchEntries", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-project-search-" });
+        yield* fs.writeFileString(
+          path.join(workspaceDir, "needle-file.ts"),
+          "export const needle = 1;",
+        );
+
+        yield* buildAppUnderTest();
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const response = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.projectsSearchEntries]({
+              cwd: workspaceDir,
+              query: "needle",
+              limit: 10,
+            }),
+          ),
+        );
+
+        assert.isAtLeast(response.entries.length, 1);
+        assert.isTrue(response.entries.some((entry) => entry.path === "needle-file.ts"));
+        assert.equal(response.truncated, false);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc projects.searchEntries errors", () =>
+      Effect.gen(function* () {
+        yield* buildAppUnderTest();
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const result = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.projectsSearchEntries]({
+              cwd: "/definitely/not/a/real/workspace/path",
+              query: "needle",
+              limit: 10,
+            }),
+          ).pipe(Effect.result),
+        );
+
+        assertTrue(result._tag === "Failure");
+        assertTrue(result.failure._tag === "ProjectSearchEntriesError");
+        assertInclude(
+          result.failure.message,
+          "Workspace root does not exist: /definitely/not/a/real/workspace/path",
+        );
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc projects.writeFile", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-project-write-" });
+
+        yield* buildAppUnderTest();
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const response = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.projectsWriteFile]({
+              cwd: workspaceDir,
+              relativePath: "nested/created.txt",
+              contents: "written-by-rpc",
+            }),
+          ),
+        );
+
+        assert.equal(response.relativePath, "nested/created.txt");
+        const persisted = yield* fs.readFileString(
+          path.join(workspaceDir, "nested", "created.txt"),
+        );
+        assert.equal(persisted, "written-by-rpc");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc projects.writeFile errors", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const workspaceDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-project-write-" });
+
+        yield* buildAppUnderTest();
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const result = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.projectsWriteFile]({
+              cwd: workspaceDir,
+              relativePath: "../escape.txt",
+              contents: "nope",
+            }),
+          ).pipe(Effect.result),
+        );
+
+        assertTrue(result._tag === "Failure");
+        assertTrue(result.failure._tag === "ProjectWriteFileError");
+        assert.equal(
+          result.failure.message,
+          "Workspace file path must stay within the project root.",
+        );
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc shell.openInEditor", () =>
+      Effect.gen(function* () {
+        let openedInput: { cwd: string; editor: EditorId } | null = null;
+        yield* buildAppUnderTest({
+          layers: {
+            open: {
+              openInEditor: (input) =>
+                Effect.sync(() => {
+                  openedInput = input;
+                }),
+            },
           },
-        },
-      });
+        });
 
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const result = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.shellOpenInEditor]({
-            cwd: "/tmp/project",
-            editor: "cursor",
-          }),
-        ).pipe(Effect.result),
-      );
+        const wsUrl = yield* getWsServerUrl("/ws");
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.shellOpenInEditor]({
+              cwd: "/tmp/project",
+              editor: "cursor",
+            }),
+          ),
+        );
 
-      assertFailure(result, openError);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+        assert.deepEqual(openedInput, { cwd: "/tmp/project", editor: "cursor" });
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-  it.effect("routes websocket rpc git methods", () =>
-    Effect.gen(function* () {
-      yield* buildAppUnderTest({
-        layers: {
-          gitManager: {
-            status: () =>
-              Effect.succeed({
-                isRepo: true,
-                hasOriginRemote: true,
-                isDefaultBranch: true,
-                branch: "main",
-                hasWorkingTreeChanges: false,
-                workingTree: { files: [], insertions: 0, deletions: 0 },
-                hasUpstream: true,
-                aheadCount: 0,
-                behindCount: 0,
-                pr: null,
-              }),
-            runStackedAction: (input, options) =>
-              Effect.gen(function* () {
-                const result = {
-                  action: "commit" as const,
-                  branch: { status: "skipped_not_requested" as const },
-                  commit: {
-                    status: "created" as const,
-                    commitSha: "abc123",
-                    subject: "feat: demo",
-                  },
-                  push: { status: "skipped_not_requested" as const },
-                  pr: { status: "skipped_not_requested" as const },
-                  toast: {
-                    title: "Committed abc123",
-                    description: "feat: demo",
-                    cta: {
-                      kind: "run_action" as const,
-                      label: "Push",
-                      action: {
-                        kind: "push" as const,
+    it.effect("routes websocket rpc shell.openInEditor errors", () =>
+      Effect.gen(function* () {
+        const openError = new OpenError({ message: "Editor command not found: cursor" });
+        yield* buildAppUnderTest({
+          layers: {
+            open: {
+              openInEditor: () => Effect.fail(openError),
+            },
+          },
+        });
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const result = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.shellOpenInEditor]({
+              cwd: "/tmp/project",
+              editor: "cursor",
+            }),
+          ).pipe(Effect.result),
+        );
+
+        assertFailure(result, openError);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc git methods", () =>
+      Effect.gen(function* () {
+        yield* buildAppUnderTest({
+          layers: {
+            gitManager: {
+              status: () =>
+                Effect.succeed({
+                  isRepo: true,
+                  hasOriginRemote: true,
+                  isDefaultBranch: true,
+                  branch: "main",
+                  hasWorkingTreeChanges: false,
+                  workingTree: { files: [], insertions: 0, deletions: 0 },
+                  hasUpstream: true,
+                  aheadCount: 0,
+                  behindCount: 0,
+                  pr: null,
+                }),
+              runStackedAction: (input, options) =>
+                Effect.gen(function* () {
+                  const result = {
+                    action: "commit" as const,
+                    branch: { status: "skipped_not_requested" as const },
+                    commit: {
+                      status: "created" as const,
+                      commitSha: "abc123",
+                      subject: "feat: demo",
+                    },
+                    push: { status: "skipped_not_requested" as const },
+                    pr: { status: "skipped_not_requested" as const },
+                    toast: {
+                      title: "Committed abc123",
+                      description: "feat: demo",
+                      cta: {
+                        kind: "run_action" as const,
+                        label: "Push",
+                        action: {
+                          kind: "push" as const,
+                        },
                       },
                     },
+                  };
+
+                  yield* (
+                    options?.progressReporter?.publish({
+                      actionId: options.actionId ?? input.actionId,
+                      cwd: input.cwd,
+                      action: input.action,
+                      kind: "phase_started",
+                      phase: "commit",
+                      label: "Committing...",
+                    }) ?? Effect.void
+                  );
+
+                  yield* (
+                    options?.progressReporter?.publish({
+                      actionId: options.actionId ?? input.actionId,
+                      cwd: input.cwd,
+                      action: input.action,
+                      kind: "action_finished",
+                      result,
+                    }) ?? Effect.void
+                  );
+
+                  return result;
+                }),
+              resolvePullRequest: () =>
+                Effect.succeed({
+                  pullRequest: {
+                    number: 1,
+                    title: "Demo PR",
+                    url: "https://example.com/pr/1",
+                    baseBranch: "main",
+                    headBranch: "feature/demo",
+                    state: "open",
                   },
-                };
-
-                yield* (
-                  options?.progressReporter?.publish({
-                    actionId: options.actionId ?? input.actionId,
-                    cwd: input.cwd,
-                    action: input.action,
-                    kind: "phase_started",
-                    phase: "commit",
-                    label: "Committing...",
-                  }) ?? Effect.void
-                );
-
-                yield* (
-                  options?.progressReporter?.publish({
-                    actionId: options.actionId ?? input.actionId,
-                    cwd: input.cwd,
-                    action: input.action,
-                    kind: "action_finished",
-                    result,
-                  }) ?? Effect.void
-                );
-
-                return result;
-              }),
-            resolvePullRequest: () =>
-              Effect.succeed({
-                pullRequest: {
-                  number: 1,
-                  title: "Demo PR",
-                  url: "https://example.com/pr/1",
-                  baseBranch: "main",
-                  headBranch: "feature/demo",
-                  state: "open",
-                },
-              }),
-            preparePullRequestThread: () =>
-              Effect.succeed({
-                pullRequest: {
-                  number: 1,
-                  title: "Demo PR",
-                  url: "https://example.com/pr/1",
-                  baseBranch: "main",
-                  headBranch: "feature/demo",
-                  state: "open",
-                },
-                branch: "feature/demo",
-                worktreePath: null,
-              }),
-          },
-          gitCore: {
-            pullCurrentBranch: () =>
-              Effect.succeed({
-                status: "pulled",
-                branch: "main",
-                upstreamBranch: "origin/main",
-              }),
-            listBranches: () =>
-              Effect.succeed({
-                branches: [
-                  {
-                    name: "main",
-                    current: true,
-                    isDefault: true,
-                    worktreePath: null,
+                }),
+              preparePullRequestThread: () =>
+                Effect.succeed({
+                  pullRequest: {
+                    number: 1,
+                    title: "Demo PR",
+                    url: "https://example.com/pr/1",
+                    baseBranch: "main",
+                    headBranch: "feature/demo",
+                    state: "open",
                   },
-                ],
-                isRepo: true,
-                hasOriginRemote: true,
-                nextCursor: null,
-                totalCount: 1,
-              }),
-            createWorktree: () =>
-              Effect.succeed({
-                worktree: { path: "/tmp/wt", branch: "feature/demo" },
-              }),
-            removeWorktree: () => Effect.void,
-            createBranch: () => Effect.void,
-            checkoutBranch: () => Effect.void,
-            initRepo: () => Effect.void,
+                  branch: "feature/demo",
+                  worktreePath: null,
+                }),
+            },
+            gitCore: {
+              pullCurrentBranch: () =>
+                Effect.succeed({
+                  status: "pulled",
+                  branch: "main",
+                  upstreamBranch: "origin/main",
+                }),
+              listBranches: () =>
+                Effect.succeed({
+                  branches: [
+                    {
+                      name: "main",
+                      current: true,
+                      isDefault: true,
+                      worktreePath: null,
+                    },
+                  ],
+                  isRepo: true,
+                  hasOriginRemote: true,
+                  nextCursor: null,
+                  totalCount: 1,
+                }),
+              createWorktree: () =>
+                Effect.succeed({
+                  worktree: { path: "/tmp/wt", branch: "feature/demo" },
+                }),
+              removeWorktree: () => Effect.void,
+              createBranch: () => Effect.void,
+              checkoutBranch: () => Effect.void,
+              initRepo: () => Effect.void,
+            },
           },
-        },
-      });
+        });
 
-      const wsUrl = yield* getWsServerUrl("/ws");
+        const wsUrl = yield* getWsServerUrl("/ws");
 
-      const status = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) => client[WS_METHODS.gitStatus]({ cwd: "/tmp/repo" })),
-      );
-      assert.equal(status.branch, "main");
+        const status = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) => client[WS_METHODS.gitStatus]({ cwd: "/tmp/repo" })),
+        );
+        assert.equal(status.branch, "main");
 
-      const pull = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) => client[WS_METHODS.gitPull]({ cwd: "/tmp/repo" })),
-      );
-      assert.equal(pull.status, "pulled");
+        const pull = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) => client[WS_METHODS.gitPull]({ cwd: "/tmp/repo" })),
+        );
+        assert.equal(pull.status, "pulled");
 
-      const stackedEvents = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitRunStackedAction]({
-            actionId: "action-1",
-            cwd: "/tmp/repo",
-            action: "commit",
-          }).pipe(
-            Stream.runCollect,
-            Effect.map((events) => Array.from(events)),
+        const stackedEvents = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitRunStackedAction]({
+              actionId: "action-1",
+              cwd: "/tmp/repo",
+              action: "commit",
+            }).pipe(
+              Stream.runCollect,
+              Effect.map((events) => Array.from(events)),
+            ),
           ),
-        ),
-      );
-      const lastStackedEvent = stackedEvents.at(-1);
-      assert.equal(lastStackedEvent?.kind, "action_finished");
-      if (lastStackedEvent?.kind === "action_finished") {
-        assert.equal(lastStackedEvent.result.action, "commit");
-      }
+        );
+        const lastStackedEvent = stackedEvents.at(-1);
+        assert.equal(lastStackedEvent?.kind, "action_finished");
+        if (lastStackedEvent?.kind === "action_finished") {
+          assert.equal(lastStackedEvent.result.action, "commit");
+        }
 
-      const resolvedPr = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitResolvePullRequest]({
-            cwd: "/tmp/repo",
-            reference: "1",
-          }),
-        ),
-      );
-      assert.equal(resolvedPr.pullRequest.number, 1);
+        const resolvedPr = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitResolvePullRequest]({
+              cwd: "/tmp/repo",
+              reference: "1",
+            }),
+          ),
+        );
+        assert.equal(resolvedPr.pullRequest.number, 1);
 
-      const prepared = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitPreparePullRequestThread]({
-            cwd: "/tmp/repo",
-            reference: "1",
-            mode: "local",
-          }),
-        ),
-      );
-      assert.equal(prepared.branch, "feature/demo");
+        const prepared = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitPreparePullRequestThread]({
+              cwd: "/tmp/repo",
+              reference: "1",
+              mode: "local",
+            }),
+          ),
+        );
+        assert.equal(prepared.branch, "feature/demo");
 
-      const branches = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitListBranches]({ cwd: "/tmp/repo" }),
-        ),
-      );
-      assert.equal(branches.branches[0]?.name, "main");
+        const branches = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitListBranches]({ cwd: "/tmp/repo" }),
+          ),
+        );
+        assert.equal(branches.branches[0]?.name, "main");
 
-      const worktree = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitCreateWorktree]({
-            cwd: "/tmp/repo",
+        const worktree = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitCreateWorktree]({
+              cwd: "/tmp/repo",
+              branch: "main",
+              path: null,
+            }),
+          ),
+        );
+        assert.equal(worktree.worktree.branch, "feature/demo");
+
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitRemoveWorktree]({
+              cwd: "/tmp/repo",
+              path: "/tmp/wt",
+            }),
+          ),
+        );
+
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitCreateBranch]({
+              cwd: "/tmp/repo",
+              branch: "feature/new",
+            }),
+          ),
+        );
+
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitCheckout]({
+              cwd: "/tmp/repo",
+              branch: "main",
+            }),
+          ),
+        );
+
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.gitInit]({
+              cwd: "/tmp/repo",
+            }),
+          ),
+        );
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc git.pull errors", () =>
+      Effect.gen(function* () {
+        const gitError = new GitCommandError({
+          operation: "pull",
+          command: "git pull --ff-only",
+          cwd: "/tmp/repo",
+          detail: "upstream missing",
+        });
+        yield* buildAppUnderTest({
+          layers: {
+            gitCore: {
+              pullCurrentBranch: () => Effect.fail(gitError),
+            },
+          },
+        });
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const result = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) => client[WS_METHODS.gitPull]({ cwd: "/tmp/repo" })).pipe(
+            Effect.result,
+          ),
+        );
+
+        assertFailure(result, gitError);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc orchestration methods", () =>
+      Effect.gen(function* () {
+        const now = new Date().toISOString();
+        const snapshot = {
+          snapshotSequence: 1,
+          updatedAt: now,
+          projects: [
+            {
+              id: ProjectId.makeUnsafe("project-a"),
+              title: "Project A",
+              workspaceRoot: "/tmp/project-a",
+              defaultModelSelection,
+              scripts: [],
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+            },
+          ],
+          threads: [
+            {
+              id: ThreadId.makeUnsafe("thread-1"),
+              projectId: ProjectId.makeUnsafe("project-a"),
+              title: "Thread A",
+              modelSelection: defaultModelSelection,
+              interactionMode: "default" as const,
+              runtimeMode: "full-access" as const,
+              branch: null,
+              worktreePath: null,
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              latestTurn: null,
+              messages: [],
+              session: null,
+              activities: [],
+              proposedPlans: [],
+              checkpoints: [],
+              deletedAt: null,
+            },
+          ],
+        };
+
+        yield* buildAppUnderTest({
+          layers: {
+            projectionSnapshotQuery: {
+              getSnapshot: () => Effect.succeed(snapshot),
+            },
+            orchestrationEngine: {
+              dispatch: () => Effect.succeed({ sequence: 7 }),
+              readEvents: () => Stream.empty,
+            },
+            checkpointDiffQuery: {
+              getTurnDiff: () =>
+                Effect.succeed({
+                  threadId: ThreadId.makeUnsafe("thread-1"),
+                  fromTurnCount: 0,
+                  toTurnCount: 1,
+                  diff: "turn-diff",
+                }),
+              getFullThreadDiff: () =>
+                Effect.succeed({
+                  threadId: ThreadId.makeUnsafe("thread-1"),
+                  fromTurnCount: 0,
+                  toTurnCount: 1,
+                  diff: "full-diff",
+                }),
+            },
+          },
+        });
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const snapshotResult = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) => client[ORCHESTRATION_WS_METHODS.getSnapshot]({})),
+        );
+        assert.equal(snapshotResult.snapshotSequence, 1);
+
+        const dispatchResult = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
+              type: "thread.session.stop",
+              commandId: CommandId.makeUnsafe("cmd-1"),
+              threadId: ThreadId.makeUnsafe("thread-1"),
+              createdAt: now,
+            }),
+          ),
+        );
+        assert.equal(dispatchResult.sequence, 7);
+
+        const turnDiffResult = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[ORCHESTRATION_WS_METHODS.getTurnDiff]({
+              threadId: ThreadId.makeUnsafe("thread-1"),
+              fromTurnCount: 0,
+              toTurnCount: 1,
+            }),
+          ),
+        );
+        assert.equal(turnDiffResult.diff, "turn-diff");
+
+        const fullDiffResult = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[ORCHESTRATION_WS_METHODS.getFullThreadDiff]({
+              threadId: ThreadId.makeUnsafe("thread-1"),
+              toTurnCount: 1,
+            }),
+          ),
+        );
+        assert.equal(fullDiffResult.diff, "full-diff");
+
+        const replayResult = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[ORCHESTRATION_WS_METHODS.replayEvents]({
+              fromSequenceExclusive: 0,
+            }),
+          ),
+        );
+        assert.deepEqual(replayResult, []);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("closes thread terminals after a successful archive command", () =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.makeUnsafe("thread-archive");
+        const closeInputs: Array<Parameters<TerminalManagerShape["close"]>[0]> = [];
+
+        yield* buildAppUnderTest({
+          layers: {
+            terminalManager: {
+              close: (input) =>
+                Effect.sync(() => {
+                  closeInputs.push(input);
+                }),
+            },
+            orchestrationEngine: {
+              dispatch: () => Effect.succeed({ sequence: 8 }),
+            },
+          },
+        });
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const dispatchResult = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
+              type: "thread.archive",
+              commandId: CommandId.makeUnsafe("cmd-thread-archive"),
+              threadId,
+            }),
+          ),
+        );
+
+        assert.equal(dispatchResult.sequence, 8);
+        assert.deepEqual(closeInputs, [{ threadId }]);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect(
+      "bootstraps first-send worktree turns on the server before dispatching turn start",
+      () =>
+        Effect.gen(function* () {
+          const dispatchedCommands: Array<OrchestrationCommand> = [];
+          const createWorktree = vi.fn((_: Parameters<GitCoreShape["createWorktree"]>[0]) =>
+            Effect.succeed({
+              worktree: {
+                branch: "t3code/bootstrap-branch",
+                path: "/tmp/bootstrap-worktree",
+              },
+            }),
+          );
+          const runForThread = vi.fn(
+            (_: Parameters<ProjectSetupScriptRunnerShape["runForThread"]>[0]) =>
+              Effect.succeed({
+                status: "started" as const,
+                scriptId: "setup",
+                scriptName: "Setup",
+                terminalId: "setup-setup",
+                cwd: "/tmp/bootstrap-worktree",
+              }),
+          );
+
+          yield* buildAppUnderTest({
+            layers: {
+              gitCore: {
+                createWorktree,
+              },
+              orchestrationEngine: {
+                dispatch: (command) =>
+                  Effect.sync(() => {
+                    dispatchedCommands.push(command);
+                    return { sequence: dispatchedCommands.length };
+                  }),
+                readEvents: () => Stream.empty,
+              },
+              projectSetupScriptRunner: {
+                runForThread,
+              },
+            },
+          });
+
+          const createdAt = new Date().toISOString();
+          const wsUrl = yield* getWsServerUrl("/ws");
+          const response = yield* Effect.scoped(
+            withWsRpcClient(wsUrl, (client) =>
+              client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
+                type: "thread.turn.start",
+                commandId: CommandId.makeUnsafe("cmd-bootstrap-turn-start"),
+                threadId: ThreadId.makeUnsafe("thread-bootstrap"),
+                message: {
+                  messageId: MessageId.makeUnsafe("msg-bootstrap"),
+                  role: "user",
+                  text: "hello",
+                  attachments: [],
+                },
+                modelSelection: defaultModelSelection,
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                bootstrap: {
+                  createThread: {
+                    projectId: defaultProjectId,
+                    title: "Bootstrap Thread",
+                    modelSelection: defaultModelSelection,
+                    runtimeMode: "full-access",
+                    interactionMode: "default",
+                    branch: "main",
+                    worktreePath: null,
+                    createdAt,
+                  },
+                  prepareWorktree: {
+                    projectCwd: "/tmp/project",
+                    baseBranch: "main",
+                    branch: "t3code/bootstrap-branch",
+                  },
+                  runSetupScript: true,
+                },
+                createdAt,
+              }),
+            ),
+          );
+
+          assert.equal(response.sequence, 5);
+          assert.deepEqual(
+            dispatchedCommands.map((command) => command.type),
+            [
+              "thread.create",
+              "thread.meta.update",
+              "thread.activity.append",
+              "thread.activity.append",
+              "thread.turn.start",
+            ],
+          );
+          assert.deepEqual(createWorktree.mock.calls[0]?.[0], {
+            cwd: "/tmp/project",
             branch: "main",
+            newBranch: "t3code/bootstrap-branch",
             path: null,
-          }),
-        ),
-      );
-      assert.equal(worktree.worktree.branch, "feature/demo");
+          });
+          assert.deepEqual(runForThread.mock.calls[0]?.[0], {
+            threadId: ThreadId.makeUnsafe("thread-bootstrap"),
+            projectId: defaultProjectId,
+            projectCwd: "/tmp/project",
+            worktreePath: "/tmp/bootstrap-worktree",
+          });
 
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitRemoveWorktree]({
-            cwd: "/tmp/repo",
-            path: "/tmp/wt",
-          }),
-        ),
-      );
+          const setupActivities = dispatchedCommands.filter(
+            (
+              command,
+            ): command is Extract<OrchestrationCommand, { type: "thread.activity.append" }> =>
+              command.type === "thread.activity.append",
+          );
+          assert.deepEqual(
+            setupActivities.map((command) => command.activity.kind),
+            ["setup-script.requested", "setup-script.started"],
+          );
+          const finalCommand = dispatchedCommands[4];
+          assertTrue(finalCommand?.type === "thread.turn.start");
+          if (finalCommand?.type === "thread.turn.start") {
+            assert.equal(finalCommand.bootstrap, undefined);
+          }
+        }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitCreateBranch]({
-            cwd: "/tmp/repo",
-            branch: "feature/new",
-          }),
-        ),
-      );
-
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitCheckout]({
-            cwd: "/tmp/repo",
-            branch: "main",
-          }),
-        ),
-      );
-
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.gitInit]({
-            cwd: "/tmp/repo",
-          }),
-        ),
-      );
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc git.pull errors", () =>
-    Effect.gen(function* () {
-      const gitError = new GitCommandError({
-        operation: "pull",
-        command: "git pull --ff-only",
-        cwd: "/tmp/repo",
-        detail: "upstream missing",
-      });
-      yield* buildAppUnderTest({
-        layers: {
-          gitCore: {
-            pullCurrentBranch: () => Effect.fail(gitError),
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const result = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) => client[WS_METHODS.gitPull]({ cwd: "/tmp/repo" })).pipe(
-          Effect.result,
-        ),
-      );
-
-      assertFailure(result, gitError);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc orchestration methods", () =>
-    Effect.gen(function* () {
-      const now = new Date().toISOString();
-      const snapshot = {
-        snapshotSequence: 1,
-        updatedAt: now,
-        projects: [
-          {
-            id: ProjectId.makeUnsafe("project-a"),
-            title: "Project A",
-            workspaceRoot: "/tmp/project-a",
-            defaultModelSelection,
-            scripts: [],
-            createdAt: now,
-            updatedAt: now,
-            deletedAt: null,
-          },
-        ],
-        threads: [
-          {
-            id: ThreadId.makeUnsafe("thread-1"),
-            projectId: ProjectId.makeUnsafe("project-a"),
-            title: "Thread A",
-            modelSelection: defaultModelSelection,
-            interactionMode: "default" as const,
-            runtimeMode: "full-access" as const,
-            branch: null,
-            worktreePath: null,
-            createdAt: now,
-            updatedAt: now,
-            archivedAt: null,
-            latestTurn: null,
-            messages: [],
-            session: null,
-            activities: [],
-            proposedPlans: [],
-            checkpoints: [],
-            deletedAt: null,
-          },
-        ],
-      };
-
-      yield* buildAppUnderTest({
-        layers: {
-          projectionSnapshotQuery: {
-            getSnapshot: () => Effect.succeed(snapshot),
-          },
-          orchestrationEngine: {
-            dispatch: () => Effect.succeed({ sequence: 7 }),
-            readEvents: () => Stream.empty,
-          },
-          checkpointDiffQuery: {
-            getTurnDiff: () =>
-              Effect.succeed({
-                threadId: ThreadId.makeUnsafe("thread-1"),
-                fromTurnCount: 0,
-                toTurnCount: 1,
-                diff: "turn-diff",
-              }),
-            getFullThreadDiff: () =>
-              Effect.succeed({
-                threadId: ThreadId.makeUnsafe("thread-1"),
-                fromTurnCount: 0,
-                toTurnCount: 1,
-                diff: "full-diff",
-              }),
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const snapshotResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) => client[ORCHESTRATION_WS_METHODS.getSnapshot]({})),
-      );
-      assert.equal(snapshotResult.snapshotSequence, 1);
-
-      const dispatchResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
-            type: "thread.session.stop",
-            commandId: CommandId.makeUnsafe("cmd-1"),
-            threadId: ThreadId.makeUnsafe("thread-1"),
-            createdAt: now,
-          }),
-        ),
-      );
-      assert.equal(dispatchResult.sequence, 7);
-
-      const turnDiffResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.getTurnDiff]({
-            threadId: ThreadId.makeUnsafe("thread-1"),
-            fromTurnCount: 0,
-            toTurnCount: 1,
-          }),
-        ),
-      );
-      assert.equal(turnDiffResult.diff, "turn-diff");
-
-      const fullDiffResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.getFullThreadDiff]({
-            threadId: ThreadId.makeUnsafe("thread-1"),
-            toTurnCount: 1,
-          }),
-        ),
-      );
-      assert.equal(fullDiffResult.diff, "full-diff");
-
-      const replayResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.replayEvents]({
-            fromSequenceExclusive: 0,
-          }),
-        ),
-      );
-      assert.deepEqual(replayResult, []);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("closes thread terminals after a successful archive command", () =>
-    Effect.gen(function* () {
-      const threadId = ThreadId.makeUnsafe("thread-archive");
-      const closeInputs: Array<Parameters<TerminalManagerShape["close"]>[0]> = [];
-
-      yield* buildAppUnderTest({
-        layers: {
-          terminalManager: {
-            close: (input) =>
-              Effect.sync(() => {
-                closeInputs.push(input);
-              }),
-          },
-          orchestrationEngine: {
-            dispatch: () => Effect.succeed({ sequence: 8 }),
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const dispatchResult = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
-            type: "thread.archive",
-            commandId: CommandId.makeUnsafe("cmd-thread-archive"),
-            threadId,
-          }),
-        ),
-      );
-
-      assert.equal(dispatchResult.sequence, 8);
-      assert.deepEqual(closeInputs, [{ threadId }]);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect(
-    "bootstraps first-send worktree turns on the server before dispatching turn start",
-    () =>
+    it.effect("records setup-script failures without aborting bootstrap turn start", () =>
       Effect.gen(function* () {
         const dispatchedCommands: Array<OrchestrationCommand> = [];
         const createWorktree = vi.fn((_: Parameters<GitCoreShape["createWorktree"]>[0]) =>
@@ -1683,13 +1853,7 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         );
         const runForThread = vi.fn(
           (_: Parameters<ProjectSetupScriptRunnerShape["runForThread"]>[0]) =>
-            Effect.succeed({
-              status: "started" as const,
-              scriptId: "setup",
-              scriptName: "Setup",
-              terminalId: "setup-setup",
-              cwd: "/tmp/bootstrap-worktree",
-            }),
+            Effect.fail(new Error("pty unavailable")),
         );
 
         yield* buildAppUnderTest({
@@ -1717,10 +1881,10 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
           withWsRpcClient(wsUrl, (client) =>
             client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
               type: "thread.turn.start",
-              commandId: CommandId.makeUnsafe("cmd-bootstrap-turn-start"),
-              threadId: ThreadId.makeUnsafe("thread-bootstrap"),
+              commandId: CommandId.makeUnsafe("cmd-bootstrap-turn-start-setup-failure"),
+              threadId: ThreadId.makeUnsafe("thread-bootstrap-setup-failure"),
               message: {
-                messageId: MessageId.makeUnsafe("msg-bootstrap"),
+                messageId: MessageId.makeUnsafe("msg-bootstrap-setup-failure"),
                 role: "user",
                 text: "hello",
                 attachments: [],
@@ -1751,540 +1915,430 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
           ),
         );
 
-        assert.equal(response.sequence, 5);
+        assert.equal(response.sequence, 4);
         assert.deepEqual(
           dispatchedCommands.map((command) => command.type),
-          [
-            "thread.create",
-            "thread.meta.update",
-            "thread.activity.append",
-            "thread.activity.append",
-            "thread.turn.start",
-          ],
+          ["thread.create", "thread.meta.update", "thread.activity.append", "thread.turn.start"],
         );
-        assert.deepEqual(createWorktree.mock.calls[0]?.[0], {
-          cwd: "/tmp/project",
-          branch: "main",
-          newBranch: "t3code/bootstrap-branch",
-          path: null,
-        });
-        assert.deepEqual(runForThread.mock.calls[0]?.[0], {
-          threadId: ThreadId.makeUnsafe("thread-bootstrap"),
-          projectId: defaultProjectId,
-          projectCwd: "/tmp/project",
-          worktreePath: "/tmp/bootstrap-worktree",
-        });
-
-        const setupActivities = dispatchedCommands.filter(
+        const setupFailureActivity = dispatchedCommands.find(
           (command): command is Extract<OrchestrationCommand, { type: "thread.activity.append" }> =>
             command.type === "thread.activity.append",
         );
-        assert.deepEqual(
-          setupActivities.map((command) => command.activity.kind),
-          ["setup-script.requested", "setup-script.started"],
-        );
-        const finalCommand = dispatchedCommands[4];
-        assertTrue(finalCommand?.type === "thread.turn.start");
-        if (finalCommand?.type === "thread.turn.start") {
-          assert.equal(finalCommand.bootstrap, undefined);
-        }
+        assert.equal(setupFailureActivity?.activity.kind, "setup-script.failed");
+        assert.deepEqual(setupFailureActivity?.activity.payload, {
+          detail: "pty unavailable",
+          worktreePath: "/tmp/bootstrap-worktree",
+        });
+        assertTrue(dispatchedCommands.every((command) => command.type !== "thread.delete"));
       }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+    );
 
-  it.effect("records setup-script failures without aborting bootstrap turn start", () =>
-    Effect.gen(function* () {
-      const dispatchedCommands: Array<OrchestrationCommand> = [];
-      const createWorktree = vi.fn((_: Parameters<GitCoreShape["createWorktree"]>[0]) =>
-        Effect.succeed({
-          worktree: {
-            branch: "t3code/bootstrap-branch",
-            path: "/tmp/bootstrap-worktree",
-          },
-        }),
-      );
-      const runForThread = vi.fn(
-        (_: Parameters<ProjectSetupScriptRunnerShape["runForThread"]>[0]) =>
-          Effect.fail(new Error("pty unavailable")),
-      );
-
-      yield* buildAppUnderTest({
-        layers: {
-          gitCore: {
-            createWorktree,
-          },
-          orchestrationEngine: {
-            dispatch: (command) =>
-              Effect.sync(() => {
-                dispatchedCommands.push(command);
-                return { sequence: dispatchedCommands.length };
+    it.effect(
+      "does not misattribute setup activity dispatch failures as setup launch failures",
+      () =>
+        Effect.gen(function* () {
+          const dispatchedCommands: Array<OrchestrationCommand> = [];
+          const createWorktree = vi.fn((_: Parameters<GitCoreShape["createWorktree"]>[0]) =>
+            Effect.succeed({
+              worktree: {
+                branch: "t3code/bootstrap-branch",
+                path: "/tmp/bootstrap-worktree",
+              },
+            }),
+          );
+          const runForThread = vi.fn(
+            (_: Parameters<ProjectSetupScriptRunnerShape["runForThread"]>[0]) =>
+              Effect.succeed({
+                status: "started" as const,
+                scriptId: "setup",
+                scriptName: "Setup",
+                terminalId: "setup-setup",
+                cwd: "/tmp/bootstrap-worktree",
               }),
-            readEvents: () => Stream.empty,
-          },
-          projectSetupScriptRunner: {
-            runForThread,
-          },
-        },
-      });
+          );
+          let setupActivityAppendAttempt = 0;
 
-      const createdAt = new Date().toISOString();
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const response = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
-            type: "thread.turn.start",
-            commandId: CommandId.makeUnsafe("cmd-bootstrap-turn-start-setup-failure"),
-            threadId: ThreadId.makeUnsafe("thread-bootstrap-setup-failure"),
-            message: {
-              messageId: MessageId.makeUnsafe("msg-bootstrap-setup-failure"),
-              role: "user",
-              text: "hello",
-              attachments: [],
+          yield* buildAppUnderTest({
+            layers: {
+              gitCore: {
+                createWorktree,
+              },
+              orchestrationEngine: {
+                dispatch: (command) => {
+                  if (
+                    command.type === "thread.activity.append" &&
+                    command.activity.kind.startsWith("setup-script.")
+                  ) {
+                    setupActivityAppendAttempt += 1;
+                    if (setupActivityAppendAttempt === 2) {
+                      return Effect.fail(
+                        new OrchestrationListenerCallbackError({
+                          listener: "domain-event",
+                          detail: "failed to append setup-script.started activity",
+                        }),
+                      );
+                    }
+                  }
+
+                  return Effect.sync(() => {
+                    dispatchedCommands.push(command);
+                    return { sequence: dispatchedCommands.length };
+                  });
+                },
+                readEvents: () => Stream.empty,
+              },
+              projectSetupScriptRunner: {
+                runForThread,
+              },
             },
-            modelSelection: defaultModelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            bootstrap: {
-              createThread: {
-                projectId: defaultProjectId,
-                title: "Bootstrap Thread",
+          });
+
+          const createdAt = new Date().toISOString();
+          const wsUrl = yield* getWsServerUrl("/ws");
+          const response = yield* Effect.scoped(
+            withWsRpcClient(wsUrl, (client) =>
+              client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
+                type: "thread.turn.start",
+                commandId: CommandId.makeUnsafe("cmd-bootstrap-turn-start-setup-activity-failure"),
+                threadId: ThreadId.makeUnsafe("thread-bootstrap-setup-activity-failure"),
+                message: {
+                  messageId: MessageId.makeUnsafe("msg-bootstrap-setup-activity-failure"),
+                  role: "user",
+                  text: "hello",
+                  attachments: [],
+                },
                 modelSelection: defaultModelSelection,
                 runtimeMode: "full-access",
                 interactionMode: "default",
-                branch: "main",
-                worktreePath: null,
+                bootstrap: {
+                  createThread: {
+                    projectId: defaultProjectId,
+                    title: "Bootstrap Thread",
+                    modelSelection: defaultModelSelection,
+                    runtimeMode: "full-access",
+                    interactionMode: "default",
+                    branch: "main",
+                    worktreePath: null,
+                    createdAt,
+                  },
+                  prepareWorktree: {
+                    projectCwd: "/tmp/project",
+                    baseBranch: "main",
+                    branch: "t3code/bootstrap-branch",
+                  },
+                  runSetupScript: true,
+                },
                 createdAt,
-              },
-              prepareWorktree: {
-                projectCwd: "/tmp/project",
-                baseBranch: "main",
-                branch: "t3code/bootstrap-branch",
-              },
-              runSetupScript: true,
-            },
-            createdAt,
-          }),
-        ),
-      );
-
-      assert.equal(response.sequence, 4);
-      assert.deepEqual(
-        dispatchedCommands.map((command) => command.type),
-        ["thread.create", "thread.meta.update", "thread.activity.append", "thread.turn.start"],
-      );
-      const setupFailureActivity = dispatchedCommands.find(
-        (command): command is Extract<OrchestrationCommand, { type: "thread.activity.append" }> =>
-          command.type === "thread.activity.append",
-      );
-      assert.equal(setupFailureActivity?.activity.kind, "setup-script.failed");
-      assert.deepEqual(setupFailureActivity?.activity.payload, {
-        detail: "pty unavailable",
-        worktreePath: "/tmp/bootstrap-worktree",
-      });
-      assertTrue(dispatchedCommands.every((command) => command.type !== "thread.delete"));
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("does not misattribute setup activity dispatch failures as setup launch failures", () =>
-    Effect.gen(function* () {
-      const dispatchedCommands: Array<OrchestrationCommand> = [];
-      const createWorktree = vi.fn((_: Parameters<GitCoreShape["createWorktree"]>[0]) =>
-        Effect.succeed({
-          worktree: {
-            branch: "t3code/bootstrap-branch",
-            path: "/tmp/bootstrap-worktree",
-          },
-        }),
-      );
-      const runForThread = vi.fn(
-        (_: Parameters<ProjectSetupScriptRunnerShape["runForThread"]>[0]) =>
-          Effect.succeed({
-            status: "started" as const,
-            scriptId: "setup",
-            scriptName: "Setup",
-            terminalId: "setup-setup",
-            cwd: "/tmp/bootstrap-worktree",
-          }),
-      );
-      let setupActivityAppendAttempt = 0;
-
-      yield* buildAppUnderTest({
-        layers: {
-          gitCore: {
-            createWorktree,
-          },
-          orchestrationEngine: {
-            dispatch: (command) => {
-              if (
-                command.type === "thread.activity.append" &&
-                command.activity.kind.startsWith("setup-script.")
-              ) {
-                setupActivityAppendAttempt += 1;
-                if (setupActivityAppendAttempt === 2) {
-                  return Effect.fail(
-                    new OrchestrationListenerCallbackError({
-                      listener: "domain-event",
-                      detail: "failed to append setup-script.started activity",
-                    }),
-                  );
-                }
-              }
-
-              return Effect.sync(() => {
-                dispatchedCommands.push(command);
-                return { sequence: dispatchedCommands.length };
-              });
-            },
-            readEvents: () => Stream.empty,
-          },
-          projectSetupScriptRunner: {
-            runForThread,
-          },
-        },
-      });
-
-      const createdAt = new Date().toISOString();
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const response = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
-            type: "thread.turn.start",
-            commandId: CommandId.makeUnsafe("cmd-bootstrap-turn-start-setup-activity-failure"),
-            threadId: ThreadId.makeUnsafe("thread-bootstrap-setup-activity-failure"),
-            message: {
-              messageId: MessageId.makeUnsafe("msg-bootstrap-setup-activity-failure"),
-              role: "user",
-              text: "hello",
-              attachments: [],
-            },
-            modelSelection: defaultModelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            bootstrap: {
-              createThread: {
-                projectId: defaultProjectId,
-                title: "Bootstrap Thread",
-                modelSelection: defaultModelSelection,
-                runtimeMode: "full-access",
-                interactionMode: "default",
-                branch: "main",
-                worktreePath: null,
-                createdAt,
-              },
-              prepareWorktree: {
-                projectCwd: "/tmp/project",
-                baseBranch: "main",
-                branch: "t3code/bootstrap-branch",
-              },
-              runSetupScript: true,
-            },
-            createdAt,
-          }),
-        ),
-      );
-
-      assert.equal(response.sequence, 4);
-      assert.deepEqual(
-        dispatchedCommands.map((command) => command.type),
-        ["thread.create", "thread.meta.update", "thread.activity.append", "thread.turn.start"],
-      );
-      const setupActivities = dispatchedCommands.filter(
-        (command): command is Extract<OrchestrationCommand, { type: "thread.activity.append" }> =>
-          command.type === "thread.activity.append",
-      );
-      assert.deepEqual(
-        setupActivities.map((command) => command.activity.kind),
-        ["setup-script.requested"],
-      );
-      assertTrue(
-        setupActivities.every((command) => command.activity.kind !== "setup-script.failed"),
-      );
-      assertTrue(dispatchedCommands.every((command) => command.type !== "thread.delete"));
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("cleans up created bootstrap threads when worktree creation defects", () =>
-    Effect.gen(function* () {
-      const dispatchedCommands: Array<OrchestrationCommand> = [];
-      const createWorktree = vi.fn((_: Parameters<GitCoreShape["createWorktree"]>[0]) =>
-        Effect.die(new Error("worktree exploded")),
-      );
-
-      yield* buildAppUnderTest({
-        layers: {
-          gitCore: {
-            createWorktree,
-          },
-          orchestrationEngine: {
-            dispatch: (command) =>
-              Effect.sync(() => {
-                dispatchedCommands.push(command);
-                return { sequence: dispatchedCommands.length };
               }),
-            readEvents: () => Stream.empty,
-          },
-        },
-      });
+            ),
+          );
 
-      const createdAt = new Date().toISOString();
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const result = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
-            type: "thread.turn.start",
-            commandId: CommandId.makeUnsafe("cmd-bootstrap-turn-start-defect"),
-            threadId: ThreadId.makeUnsafe("thread-bootstrap-defect"),
-            message: {
-              messageId: MessageId.makeUnsafe("msg-bootstrap-defect"),
-              role: "user",
-              text: "hello",
-              attachments: [],
-            },
-            modelSelection: defaultModelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            bootstrap: {
-              createThread: {
-                projectId: defaultProjectId,
-                title: "Bootstrap Thread",
-                modelSelection: defaultModelSelection,
-                runtimeMode: "full-access",
-                interactionMode: "default",
-                branch: "main",
-                worktreePath: null,
-                createdAt,
-              },
-              prepareWorktree: {
-                projectCwd: "/tmp/project",
-                baseBranch: "main",
-                branch: "t3code/bootstrap-branch",
-              },
-              runSetupScript: false,
-            },
-            createdAt,
-          }),
-        ).pipe(Effect.result),
-      );
+          assert.equal(response.sequence, 4);
+          assert.deepEqual(
+            dispatchedCommands.map((command) => command.type),
+            ["thread.create", "thread.meta.update", "thread.activity.append", "thread.turn.start"],
+          );
+          const setupActivities = dispatchedCommands.filter(
+            (
+              command,
+            ): command is Extract<OrchestrationCommand, { type: "thread.activity.append" }> =>
+              command.type === "thread.activity.append",
+          );
+          assert.deepEqual(
+            setupActivities.map((command) => command.activity.kind),
+            ["setup-script.requested"],
+          );
+          assertTrue(
+            setupActivities.every((command) => command.activity.kind !== "setup-script.failed"),
+          );
+          assertTrue(dispatchedCommands.every((command) => command.type !== "thread.delete"));
+        }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
 
-      assertTrue(result._tag === "Failure");
-      assertTrue(result.failure._tag === "OrchestrationDispatchCommandError");
-      assert.include(result.failure.message, "worktree exploded");
-      assert.deepEqual(
-        dispatchedCommands.map((command) => command.type),
-        ["thread.create", "thread.delete"],
-      );
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect(
-    "routes websocket rpc subscribeOrchestrationDomainEvents with replay/live overlap resilience",
-    () =>
+    it.effect("cleans up created bootstrap threads when worktree creation defects", () =>
       Effect.gen(function* () {
-        const now = new Date().toISOString();
-        const threadId = ThreadId.makeUnsafe("thread-1");
-        let replayCursor: number | null = null;
-        const makeEvent = (sequence: number): OrchestrationEvent =>
-          ({
-            sequence,
-            eventId: `event-${sequence}`,
-            aggregateKind: "thread",
-            aggregateId: threadId,
-            occurredAt: now,
-            commandId: null,
-            causationEventId: null,
-            correlationId: null,
-            metadata: {},
-            type: "thread.reverted",
-            payload: {
-              threadId,
-              turnCount: sequence,
-            },
-          }) as OrchestrationEvent;
+        const dispatchedCommands: Array<OrchestrationCommand> = [];
+        const createWorktree = vi.fn((_: Parameters<GitCoreShape["createWorktree"]>[0]) =>
+          Effect.die(new Error("worktree exploded")),
+        );
 
         yield* buildAppUnderTest({
           layers: {
+            gitCore: {
+              createWorktree,
+            },
             orchestrationEngine: {
-              getReadModel: () =>
-                Effect.succeed({
-                  ...makeDefaultOrchestrationReadModel(),
-                  snapshotSequence: 1,
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  dispatchedCommands.push(command);
+                  return { sequence: dispatchedCommands.length };
                 }),
-              readEvents: (fromSequenceExclusive) => {
-                replayCursor = fromSequenceExclusive;
-                return Stream.make(makeEvent(2), makeEvent(3));
+              readEvents: () => Stream.empty,
+            },
+          },
+        });
+
+        const createdAt = new Date().toISOString();
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const result = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[ORCHESTRATION_WS_METHODS.dispatchCommand]({
+              type: "thread.turn.start",
+              commandId: CommandId.makeUnsafe("cmd-bootstrap-turn-start-defect"),
+              threadId: ThreadId.makeUnsafe("thread-bootstrap-defect"),
+              message: {
+                messageId: MessageId.makeUnsafe("msg-bootstrap-defect"),
+                role: "user",
+                text: "hello",
+                attachments: [],
               },
-              streamDomainEvents: Stream.make(makeEvent(3), makeEvent(4)),
+              modelSelection: defaultModelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              bootstrap: {
+                createThread: {
+                  projectId: defaultProjectId,
+                  title: "Bootstrap Thread",
+                  modelSelection: defaultModelSelection,
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  branch: "main",
+                  worktreePath: null,
+                  createdAt,
+                },
+                prepareWorktree: {
+                  projectCwd: "/tmp/project",
+                  baseBranch: "main",
+                  branch: "t3code/bootstrap-branch",
+                },
+                runSetupScript: false,
+              },
+              createdAt,
+            }),
+          ).pipe(Effect.result),
+        );
+
+        assertTrue(result._tag === "Failure");
+        assertTrue(result.failure._tag === "OrchestrationDispatchCommandError");
+        assert.include(result.failure.message, "worktree exploded");
+        assert.deepEqual(
+          dispatchedCommands.map((command) => command.type),
+          ["thread.create", "thread.delete"],
+        );
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect(
+      "routes websocket rpc subscribeOrchestrationDomainEvents with replay/live overlap resilience",
+      () =>
+        Effect.gen(function* () {
+          const now = new Date().toISOString();
+          const threadId = ThreadId.makeUnsafe("thread-1");
+          let replayCursor: number | null = null;
+          const makeEvent = (sequence: number): OrchestrationEvent =>
+            ({
+              sequence,
+              eventId: `event-${sequence}`,
+              aggregateKind: "thread",
+              aggregateId: threadId,
+              occurredAt: now,
+              commandId: null,
+              causationEventId: null,
+              correlationId: null,
+              metadata: {},
+              type: "thread.reverted",
+              payload: {
+                threadId,
+                turnCount: sequence,
+              },
+            }) as OrchestrationEvent;
+
+          yield* buildAppUnderTest({
+            layers: {
+              orchestrationEngine: {
+                getReadModel: () =>
+                  Effect.succeed({
+                    ...makeDefaultOrchestrationReadModel(),
+                    snapshotSequence: 1,
+                  }),
+                readEvents: (fromSequenceExclusive) => {
+                  replayCursor = fromSequenceExclusive;
+                  return Stream.make(makeEvent(2), makeEvent(3));
+                },
+                streamDomainEvents: Stream.make(makeEvent(3), makeEvent(4)),
+              },
+            },
+          });
+
+          const wsUrl = yield* getWsServerUrl("/ws");
+          const events = yield* Effect.scoped(
+            withWsRpcClient(wsUrl, (client) =>
+              client[WS_METHODS.subscribeOrchestrationDomainEvents]({}).pipe(
+                Stream.take(3),
+                Stream.runCollect,
+              ),
+            ),
+          );
+
+          assert.equal(replayCursor, 1);
+          assert.deepEqual(
+            Array.from(events).map((event) => event.sequence),
+            [2, 3, 4],
+          );
+        }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc orchestration.getSnapshot errors", () =>
+      Effect.gen(function* () {
+        yield* buildAppUnderTest({
+          layers: {
+            projectionSnapshotQuery: {
+              getSnapshot: () =>
+                Effect.fail(
+                  new PersistenceSqlError({
+                    operation: "ProjectionSnapshotQuery.getSnapshot",
+                    detail: "projection unavailable",
+                  }),
+                ),
             },
           },
         });
 
         const wsUrl = yield* getWsServerUrl("/ws");
-        const events = yield* Effect.scoped(
-          withWsRpcClient(wsUrl, (client) =>
-            client[WS_METHODS.subscribeOrchestrationDomainEvents]({}).pipe(
-              Stream.take(3),
-              Stream.runCollect,
-            ),
+        const result = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) => client[ORCHESTRATION_WS_METHODS.getSnapshot]({})).pipe(
+            Effect.result,
           ),
         );
 
-        assert.equal(replayCursor, 1);
-        assert.deepEqual(
-          Array.from(events).map((event) => event.sequence),
-          [2, 3, 4],
+        assertTrue(result._tag === "Failure");
+        assertTrue(result.failure._tag === "OrchestrationGetSnapshotError");
+        assertInclude(result.failure.message, "Failed to load orchestration snapshot");
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+
+    it.effect("routes websocket rpc terminal methods", () =>
+      Effect.gen(function* () {
+        const snapshot = {
+          threadId: "thread-1",
+          terminalId: "default",
+          cwd: "/tmp/project",
+          worktreePath: null,
+          status: "running" as const,
+          pid: 1234,
+          history: "",
+          exitCode: null,
+          exitSignal: null,
+          updatedAt: new Date().toISOString(),
+        };
+
+        yield* buildAppUnderTest({
+          layers: {
+            terminalManager: {
+              open: () => Effect.succeed(snapshot),
+              write: () => Effect.void,
+              resize: () => Effect.void,
+              clear: () => Effect.void,
+              restart: () => Effect.succeed(snapshot),
+              close: () => Effect.void,
+            },
+          },
+        });
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+
+        const opened = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.terminalOpen]({
+              threadId: "thread-1",
+              terminalId: "default",
+              cwd: "/tmp/project",
+            }),
+          ),
+        );
+        assert.equal(opened.terminalId, "default");
+
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.terminalWrite]({
+              threadId: "thread-1",
+              terminalId: "default",
+              data: "echo hi\n",
+            }),
+          ),
+        );
+
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.terminalResize]({
+              threadId: "thread-1",
+              terminalId: "default",
+              cols: 120,
+              rows: 40,
+            }),
+          ),
+        );
+
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.terminalClear]({
+              threadId: "thread-1",
+              terminalId: "default",
+            }),
+          ),
+        );
+
+        const restarted = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.terminalRestart]({
+              threadId: "thread-1",
+              terminalId: "default",
+              cwd: "/tmp/project",
+              cols: 120,
+              rows: 40,
+            }),
+          ),
+        );
+        assert.equal(restarted.terminalId, "default");
+
+        yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.terminalClose]({
+              threadId: "thread-1",
+              terminalId: "default",
+            }),
+          ),
         );
       }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
+    );
 
-  it.effect("routes websocket rpc orchestration.getSnapshot errors", () =>
-    Effect.gen(function* () {
-      yield* buildAppUnderTest({
-        layers: {
-          projectionSnapshotQuery: {
-            getSnapshot: () =>
-              Effect.fail(
-                new PersistenceSqlError({
-                  operation: "ProjectionSnapshotQuery.getSnapshot",
-                  detail: "projection unavailable",
-                }),
-              ),
+    it.effect("routes websocket rpc terminal.write errors", () =>
+      Effect.gen(function* () {
+        const terminalError = new TerminalNotRunningError({
+          threadId: "thread-1",
+          terminalId: "default",
+        });
+        yield* buildAppUnderTest({
+          layers: {
+            terminalManager: {
+              write: () => Effect.fail(terminalError),
+            },
           },
-        },
-      });
+        });
 
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const result = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) => client[ORCHESTRATION_WS_METHODS.getSnapshot]({})).pipe(
-          Effect.result,
-        ),
-      );
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const result = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[WS_METHODS.terminalWrite]({
+              threadId: "thread-1",
+              terminalId: "default",
+              data: "echo fail\n",
+            }),
+          ).pipe(Effect.result),
+        );
 
-      assertTrue(result._tag === "Failure");
-      assertTrue(result.failure._tag === "OrchestrationGetSnapshotError");
-      assertInclude(result.failure.message, "Failed to load orchestration snapshot");
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc terminal methods", () =>
-    Effect.gen(function* () {
-      const snapshot = {
-        threadId: "thread-1",
-        terminalId: "default",
-        cwd: "/tmp/project",
-        worktreePath: null,
-        status: "running" as const,
-        pid: 1234,
-        history: "",
-        exitCode: null,
-        exitSignal: null,
-        updatedAt: new Date().toISOString(),
-      };
-
-      yield* buildAppUnderTest({
-        layers: {
-          terminalManager: {
-            open: () => Effect.succeed(snapshot),
-            write: () => Effect.void,
-            resize: () => Effect.void,
-            clear: () => Effect.void,
-            restart: () => Effect.succeed(snapshot),
-            close: () => Effect.void,
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-
-      const opened = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.terminalOpen]({
-            threadId: "thread-1",
-            terminalId: "default",
-            cwd: "/tmp/project",
-          }),
-        ),
-      );
-      assert.equal(opened.terminalId, "default");
-
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.terminalWrite]({
-            threadId: "thread-1",
-            terminalId: "default",
-            data: "echo hi\n",
-          }),
-        ),
-      );
-
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.terminalResize]({
-            threadId: "thread-1",
-            terminalId: "default",
-            cols: 120,
-            rows: 40,
-          }),
-        ),
-      );
-
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.terminalClear]({
-            threadId: "thread-1",
-            terminalId: "default",
-          }),
-        ),
-      );
-
-      const restarted = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.terminalRestart]({
-            threadId: "thread-1",
-            terminalId: "default",
-            cwd: "/tmp/project",
-            cols: 120,
-            rows: 40,
-          }),
-        ),
-      );
-      assert.equal(restarted.terminalId, "default");
-
-      yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.terminalClose]({
-            threadId: "thread-1",
-            terminalId: "default",
-          }),
-        ),
-      );
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-
-  it.effect("routes websocket rpc terminal.write errors", () =>
-    Effect.gen(function* () {
-      const terminalError = new TerminalNotRunningError({
-        threadId: "thread-1",
-        terminalId: "default",
-      });
-      yield* buildAppUnderTest({
-        layers: {
-          terminalManager: {
-            write: () => Effect.fail(terminalError),
-          },
-        },
-      });
-
-      const wsUrl = yield* getWsServerUrl("/ws");
-      const result = yield* Effect.scoped(
-        withWsRpcClient(wsUrl, (client) =>
-          client[WS_METHODS.terminalWrite]({
-            threadId: "thread-1",
-            terminalId: "default",
-            data: "echo fail\n",
-          }),
-        ).pipe(Effect.result),
-      );
-
-      assertFailure(result, terminalError);
-    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
-  );
-});
+        assertFailure(result, terminalError);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+  },
+);

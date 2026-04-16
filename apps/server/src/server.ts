@@ -19,6 +19,9 @@ import { ProviderSessionDirectoryLive } from "./provider/Layers/ProviderSessionD
 import { ProviderSessionRuntimeRepositoryLive } from "./persistence/Layers/ProviderSessionRuntime";
 import { makeCodexAdapterLive } from "./provider/Layers/CodexAdapter";
 import { makeClaudeAdapterLive } from "./provider/Layers/ClaudeAdapter";
+import { makePiAdapterLive } from "./provider/Layers/PiAdapter";
+import { makeOpencodeAdapterLive } from "./provider/Layers/OpencodeAdapter";
+import { makeKiloAdapterLive } from "./provider/Layers/KiloAdapter";
 import { ProviderAdapterRegistryLive } from "./provider/Layers/ProviderAdapterRegistry";
 import { makeProviderServiceLive } from "./provider/Layers/ProviderService";
 import { OrchestrationEngineLive } from "./orchestration/Layers/OrchestrationEngine";
@@ -42,6 +45,9 @@ import { ProviderCommandReactorLive } from "./orchestration/Layers/ProviderComma
 import { CheckpointReactorLive } from "./orchestration/Layers/CheckpointReactor";
 import { ProviderRegistryLive } from "./provider/Layers/ProviderRegistry";
 import { ServerSettingsLive } from "./serverSettings";
+import { SdkManagerLive } from "./sdkManager";
+import { SdkInstallManagerLive } from "./sdk/Layers/InstallManager";
+import { ProviderConfigServiceLive } from "./providerConfig/Services/ProviderConfigService";
 import { ProjectFaviconResolverLive } from "./project/Layers/ProjectFaviconResolver";
 import { WorkspaceEntriesLive } from "./workspace/Layers/WorkspaceEntries";
 import { WorkspaceFileSystemLive } from "./workspace/Layers/WorkspaceFileSystem";
@@ -51,12 +57,13 @@ import { ObservabilityLive } from "./observability/Layers/Observability";
 
 const PtyAdapterLive = Layer.unwrap(
   Effect.gen(function* () {
-    if (typeof Bun !== "undefined") {
-      const BunPTY = yield* Effect.promise(() => import("./terminal/Layers/BunPTY"));
-      return BunPTY.layer;
-    } else {
+    // On Windows, Bun PTY is not supported, always use NodePTY
+    if (process.platform === "win32" || typeof Bun === "undefined") {
       const NodePTY = yield* Effect.promise(() => import("./terminal/Layers/NodePTY"));
       return NodePTY.layer;
+    } else {
+      const BunPTY = yield* Effect.promise(() => import("./terminal/Layers/BunPTY"));
+      return BunPTY.layer;
     }
   }),
 );
@@ -148,9 +155,15 @@ const ProviderLayerLive = Layer.unwrap(
     const claudeAdapterLayer = makeClaudeAdapterLive(
       nativeEventLogger ? { nativeEventLogger } : undefined,
     );
+    const piAdapterLayer = makePiAdapterLive();
+    const opencodeAdapterLayer = makeOpencodeAdapterLive();
+    const kiloAdapterLayer = makeKiloAdapterLive();
     const adapterRegistryLayer = ProviderAdapterRegistryLive.pipe(
       Layer.provide(codexAdapterLayer),
       Layer.provide(claudeAdapterLayer),
+      Layer.provide(piAdapterLayer),
+      Layer.provide(opencodeAdapterLayer),
+      Layer.provide(kiloAdapterLayer),
       Layer.provideMerge(providerSessionDirectoryLayer),
     );
     return makeProviderServiceLive(
@@ -202,6 +215,9 @@ const RuntimeDependenciesLive = ReactorLayerLive.pipe(
   Layer.provideMerge(AnalyticsServiceLayerLive),
   Layer.provideMerge(OpenLive),
   Layer.provideMerge(ServerLifecycleEventsLive),
+  Layer.provideMerge(SdkManagerLive),
+  Layer.provideMerge(SdkInstallManagerLive),
+  Layer.provideMerge(ProviderConfigServiceLive),
 );
 
 const RuntimeServicesLive = ServerRuntimeStartupLive.pipe(

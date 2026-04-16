@@ -41,11 +41,14 @@ import { ProviderRegistry } from "./provider/Services/ProviderRegistry";
 import { ServerLifecycleEvents } from "./serverLifecycleEvents";
 import { ServerRuntimeStartup } from "./serverRuntimeStartup";
 import { ServerSettingsService } from "./serverSettings";
+import { SdkManagerService } from "./sdkManager";
+import { SdkInstallManager } from "./sdk/Services/InstallManager";
 import { TerminalManager } from "./terminal/Services/Manager";
 import { WorkspaceEntries } from "./workspace/Services/WorkspaceEntries";
 import { WorkspaceFileSystem } from "./workspace/Services/WorkspaceFileSystem";
 import { WorkspacePathOutsideRootError } from "./workspace/Services/WorkspacePaths";
 import { ProjectSetupScriptRunner } from "./project/Services/ProjectSetupScriptRunner";
+import { ProviderConfigService } from "./providerConfig/Services/ProviderConfigService";
 
 const WsRpcLayer = WsRpcGroup.toLayer(
   Effect.gen(function* () {
@@ -61,10 +64,13 @@ const WsRpcLayer = WsRpcGroup.toLayer(
     const config = yield* ServerConfig;
     const lifecycleEvents = yield* ServerLifecycleEvents;
     const serverSettings = yield* ServerSettingsService;
+    const sdkManager = yield* SdkManagerService;
+    const sdkInstallManager = yield* SdkInstallManager;
     const startup = yield* ServerRuntimeStartup;
     const workspaceEntries = yield* WorkspaceEntries;
     const workspaceFileSystem = yield* WorkspaceFileSystem;
     const projectSetupScriptRunner = yield* ProjectSetupScriptRunner;
+    const providerConfigService = yield* ProviderConfigService;
 
     const serverCommandId = (tag: string) =>
       CommandId.makeUnsafe(`server:${tag}:${crypto.randomUUID()}`);
@@ -523,6 +529,90 @@ const WsRpcLayer = WsRpcGroup.toLayer(
         }),
       [WS_METHODS.serverUpdateSettings]: ({ patch }) =>
         observeRpcEffect(WS_METHODS.serverUpdateSettings, serverSettings.updateSettings(patch), {
+          "rpc.aggregate": "server",
+        }),
+      [WS_METHODS.sdkDetectAll]: () =>
+        observeRpcEffect(WS_METHODS.sdkDetectAll, sdkManager.detectAll, {
+          "rpc.aggregate": "server",
+        }),
+      [WS_METHODS.sdkInstall]: ({ sdkId, version }) =>
+        observeRpcEffect(WS_METHODS.sdkInstall, sdkManager.install(sdkId, version ?? undefined), {
+          "rpc.aggregate": "server",
+        }),
+      [WS_METHODS.sdkUninstall]: ({ sdkId }) =>
+        observeRpcEffect(WS_METHODS.sdkUninstall, sdkManager.uninstall(sdkId), {
+          "rpc.aggregate": "server",
+        }),
+      [WS_METHODS.sdkInstallStart]: ({ sdkId, version }) =>
+        observeRpcEffect(
+          WS_METHODS.sdkInstallStart,
+          sdkInstallManager.start(sdkId, version ?? undefined).pipe(Effect.orDie),
+          {
+            "rpc.aggregate": "server",
+          },
+        ),
+      [WS_METHODS.sdkInstallCancel]: ({ installId }) =>
+        observeRpcEffect(
+          WS_METHODS.sdkInstallCancel,
+          sdkInstallManager.cancel(installId).pipe(Effect.orDie),
+          {
+            "rpc.aggregate": "server",
+          },
+        ),
+      [WS_METHODS.sdkInstallResult]: ({ installId }) =>
+        observeRpcEffect(
+          WS_METHODS.sdkInstallResult,
+          sdkInstallManager.getResult(installId).pipe(Effect.orDie),
+          {
+            "rpc.aggregate": "server",
+          },
+        ),
+      [WS_METHODS.subscribeSdkInstallEvents]: () =>
+        observeRpcStream(
+          WS_METHODS.subscribeSdkInstallEvents,
+          Stream.callback<{
+            installId: string;
+            sdkId: string;
+            version: string | null;
+            status: string;
+            progress: number;
+            output: string;
+            installedPath: string | null;
+            error: string | null;
+            startedAt: string;
+            completedAt: string | null;
+          }>((queue) =>
+            Effect.acquireRelease(
+              sdkInstallManager.subscribe((event) => Queue.offer(queue, event)),
+              (unsubscribe) => Effect.sync(unsubscribe),
+            ),
+          ),
+          { "rpc.aggregate": "server" },
+        ),
+      [WS_METHODS.providerList]: () =>
+        observeRpcEffect(WS_METHODS.providerList, providerConfigService.listProviders(), {
+          "rpc.aggregate": "server",
+        }),
+      [WS_METHODS.providerSetApiKey]: ({
+        providerId,
+        apiKey,
+      }: {
+        providerId: string;
+        apiKey: string;
+      }) =>
+        observeRpcEffect(
+          WS_METHODS.providerSetApiKey,
+          providerConfigService.setApiKey(providerId, apiKey),
+          { "rpc.aggregate": "server" },
+        ),
+      [WS_METHODS.providerRemove]: ({ providerId }: { providerId: string }) =>
+        observeRpcEffect(
+          WS_METHODS.providerRemove,
+          providerConfigService.removeProvider(providerId),
+          { "rpc.aggregate": "server" },
+        ),
+      [WS_METHODS.providerHealthCheck]: () =>
+        observeRpcEffect(WS_METHODS.providerHealthCheck, providerConfigService.healthCheckAll(), {
           "rpc.aggregate": "server",
         }),
       [WS_METHODS.projectsSearchEntries]: (input) =>

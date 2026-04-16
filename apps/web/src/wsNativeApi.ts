@@ -100,6 +100,22 @@ export function createWsNativeApi(): NativeApi {
           .then((events) => [...events]),
       onDomainEvent: (callback) => rpcClient.orchestration.onDomainEvent(callback),
     },
+    sdk: {
+      detectAll: () => rpcClient.sdk.detectAll().then((results) => [...results]),
+      install: (sdkId, version) => rpcClient.sdk.install({ sdkId, version: version ?? null }),
+      uninstall: (sdkId) => rpcClient.sdk.uninstall({ sdkId }),
+      installStart: (sdkId, version) =>
+        rpcClient.sdk.installStart({ sdkId, version: version ?? null }),
+      installCancel: (installId) => rpcClient.sdk.installCancel({ installId }),
+      installResult: (installId) => rpcClient.sdk.installResult({ installId }),
+      onInstallEvent: (callback) => rpcClient.sdk.onInstallEvent(callback),
+    },
+    provider: {
+      listProviders: () => rpcClient.provider.listProviders().then((results) => [...results]),
+      setApiKey: (providerId, apiKey) => rpcClient.provider.setApiKey({ providerId, apiKey }),
+      removeProvider: (providerId) => rpcClient.provider.removeProvider({ providerId }),
+      healthCheck: () => rpcClient.provider.healthCheck().then((results) => [...results]),
+    },
   };
 
   instance = { api };

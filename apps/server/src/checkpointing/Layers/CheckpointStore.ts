@@ -19,6 +19,64 @@ import { GitCore } from "../../git/Services/GitCore.ts";
 import { CheckpointStore, type CheckpointStoreShape } from "../Services/CheckpointStore.ts";
 import { CheckpointRef } from "@t3tools/contracts";
 
+const GIT_ADD_MAX_OUTPUT_BYTES = 4_000_000;
+
+const KNOWN_GIT_ADD_ERROR_PATTERNS: ReadonlyArray<{
+  pattern: RegExp;
+  suggestion: string;
+}> = [
+  {
+    pattern: /embedded git repository|submodule|adding another git repository/,
+    suggestion:
+      "Detected a nested Git repository. If this workspace contains a Git submodule, ensure it is properly initialized. Nested Git repositories cannot be staged as part of the parent repository.",
+  },
+  {
+    pattern: /nul|NUL|reserved name|invalid argument/,
+    suggestion:
+      "Detected a file with a reserved name (e.g., 'nul' on Windows). This file cannot be tracked by Git. Consider removing or renaming it.",
+  },
+  {
+    pattern: /permission denied|EACCES|EPERM/,
+    suggestion:
+      "Permission denied when accessing files. Ensure the process has read/write permissions for all files in the workspace.",
+  },
+  {
+    pattern: /path too long|ENAMETOOLONG|filename too long/,
+    suggestion:
+      "File path exceeds the maximum length supported by the filesystem. Consider moving the project to a shorter path.",
+  },
+  {
+    pattern: /no such file or directory|ENOENT/,
+    suggestion:
+      "A file or directory referenced in the index no longer exists. The working tree may be in an inconsistent state.",
+  },
+];
+
+function getErrorSuggestion(errorDetail: string): string | null {
+  const lowerDetail = errorDetail.toLowerCase();
+  for (const { pattern, suggestion } of KNOWN_GIT_ADD_ERROR_PATTERNS) {
+    if (pattern.test(lowerDetail)) {
+      return suggestion;
+    }
+  }
+  return null;
+}
+
+function formatCheckpointGitError(
+  operation: string,
+  command: string,
+  cwd: string,
+  detail: string,
+  checkpointRef: string,
+): string {
+  const baseMessage = `Git command failed in ${operation}: ${command} (${cwd}) - ${detail}`;
+  const suggestion = getErrorSuggestion(detail);
+  if (suggestion) {
+    return `${baseMessage}\n\nPossible cause: ${suggestion}\n\nCheckpoint ref: ${checkpointRef}`;
+  }
+  return `${baseMessage}\n\nCheckpoint ref: ${checkpointRef}`;
+}
+
 const makeCheckpointStore = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -114,12 +172,61 @@ const makeCheckpointStore = Effect.gen(function* () {
           });
         }
 
-        yield* git.execute({
-          operation,
-          cwd: input.cwd,
-          args: ["add", "-A", "--", "."],
-          env: commitEnv,
-        });
+        const addResult = yield* git
+          .execute({
+            operation,
+            cwd: input.cwd,
+            args: ["add", "-A", "--", "."],
+            env: commitEnv,
+            maxOutputBytes: GIT_ADD_MAX_OUTPUT_BYTES,
+            allowNonZeroExit: true,
+          })
+          .pipe(
+            Effect.mapError((error) => {
+              if (error instanceof Error) {
+                return new CheckpointInvariantError({
+                  operation: "CheckpointStore.captureCheckpoint",
+                  detail: formatCheckpointGitError(
+                    operation,
+                    "git add -A -- .",
+                    input.cwd,
+                    `Platform error during git add: ${error.message}`,
+                    input.checkpointRef,
+                  ),
+                  cause: error,
+                });
+              }
+              return new CheckpointInvariantError({
+                operation: "CheckpointStore.captureCheckpoint",
+                detail: formatCheckpointGitError(
+                  operation,
+                  "git add -A -- .",
+                  input.cwd,
+                  "Unknown error during git add",
+                  input.checkpointRef,
+                ),
+              });
+            }),
+          );
+
+        if (addResult.code !== 0) {
+          const stderr = addResult.stderr.trim();
+          const errorMessage = formatCheckpointGitError(
+            operation,
+            "git add -A -- .",
+            input.cwd,
+            stderr.length > 0
+              ? `git add exited with code ${addResult.code}: ${stderr}`
+              : `git add exited with code ${addResult.code} and no stderr output.`,
+            input.checkpointRef,
+          );
+          return yield* new GitCommandError({
+            operation,
+            command: "git add -A -- .",
+            cwd: input.cwd,
+            detail: errorMessage,
+          });
+        }
 
         const writeTreeResult = yield* git.execute({
           operation,
